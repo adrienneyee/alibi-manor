@@ -1,19 +1,19 @@
 :root {
-  --ink: #14211c;
-  --ink-2: #1d2e27;
-  --panel: #24362e;
-  --paper: #f3e6c8;
-  --paper-2: #e7d3a8;
+  --ink: #1b2836;
+  --ink-2: #243444;
+  --panel: #2c4154;
+  --paper: #f7f1e6;
+  --paper-2: #efe4d2;
   --line: #8a6232;
-  --brass: #c4a46a;
-  --brass-2: #e6d3a1;
-  --wax: #8b3a32;
-  --wax-2: #b55248;
-  --moss: #2f5d50;
-  --text: #f4ead4;
-  --muted: #cbb992;
-  --danger: #d36a5c;
-  --ok: #7dba8a;
+  --brass: #d4b06a;
+  --brass-2: #f0d7a2;
+  --wax: #a3443c;
+  --wax-2: #c45c52;
+  --moss: #2f6f62;
+  --text: #f6f1e6;
+  --muted: #c9d3dc;
+  --danger: #e07a6c;
+  --ok: #8dcea0;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -32,7 +32,8 @@ body {
   min-height: 100%;
   overflow-x: hidden;
   background:
-    radial-gradient(1200px 600px at 50% -10%, #2a4338 0%, transparent 55%),
+    radial-gradient(900px 480px at 12% -8%, #2f5d6e 0%, transparent 52%),
+    radial-gradient(800px 420px at 100% 0%, #4a3a58 0%, transparent 48%),
     var(--ink);
   color: var(--text);
   font-family: var(--font-ui);
@@ -67,6 +68,10 @@ button {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #2a4558 0%, #31485a 55%, #3d3a52 100%);
+  border: 1px solid rgba(212, 176, 106, 0.28);
 }
 
 .brand {
@@ -123,8 +128,8 @@ button {
 }
 
 .hero {
-  background: linear-gradient(180deg, rgba(36, 54, 46, 0.9), rgba(20, 33, 28, 0.4));
-  border: 1px solid rgba(196, 164, 106, 0.25);
+  background: linear-gradient(160deg, #2d4a5c 0%, #2a3d52 58%, #3a3450 100%);
+  border: 1px solid rgba(212, 176, 106, 0.28);
   border-radius: 22px;
   padding: 22px 18px;
   box-shadow: var(--shadow);
@@ -162,6 +167,23 @@ button {
   font-size: 1.35rem;
 }
 
+.badge {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: capitalize;
+  color: #fffaf3;
+  vertical-align: middle;
+}
+
+.badge.hard { background: #2f6f62; }
+.badge.expert { background: #8a6424; }
+.badge.diabolical { background: #8a3d52; }
+
 .level-head span {
   color: var(--muted);
   font-size: 0.85rem;
@@ -183,10 +205,14 @@ button {
   background: var(--ink-2);
   color: inherit;
   border: 1px solid rgba(196, 164, 106, 0.18);
+  border-left: 4px solid #2f6f62;
   border-radius: 14px;
   padding: 12px 14px;
   min-height: 64px;
 }
+
+.case-card.expert { border-left-color: #c4a15a; }
+.case-card.diabolical { border-left-color: #c46b7c; }
 
 .case-card strong {
   display: block;
@@ -275,7 +301,7 @@ button {
   place-items: center;
   font-size: 0.7rem;
   font-weight: 800;
-  color: #14211c;
+  color: #fffaf3;
 }
 
 .suspect small {
@@ -287,8 +313,8 @@ button {
 }
 
 .suspect.active {
-  border-color: var(--brass);
-  background: #31483d;
+  border-color: var(--accent, var(--brass));
+  background: #355066;
 }
 
 .suspect.placed {
@@ -330,7 +356,7 @@ button {
   left: 3px;
   font-size: 0.48rem;
   letter-spacing: 0.02em;
-  color: rgba(40, 28, 16, 0.55);
+  color: rgba(32, 36, 42, 0.72);
   pointer-events: none;
   max-width: 90%;
   overflow: hidden;
@@ -358,15 +384,16 @@ button {
   display: grid;
   place-items: center;
   font-weight: 800;
-  color: #14211c;
+  color: #fffaf3;
   font-size: clamp(0.62rem, 2.4vw, 0.9rem);
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
   z-index: 2;
 }
 
 .token.role-victim {
   outline: 2px solid #5c3d1e;
   background: #f7f1e4 !important;
+  color: #2a2118;
 }
 
 .room-key {
@@ -397,9 +424,9 @@ button {
   inset: 0;
   display: grid;
   place-items: center;
-  color: rgba(90, 40, 30, 0.55);
-  font-size: clamp(0.9rem, 3.5vw, 1.3rem);
-  font-weight: 700;
+  color: rgba(62, 32, 28, 0.88);
+  font-size: clamp(1rem, 3.8vw, 1.4rem);
+  font-weight: 800;
   z-index: 1;
 }
 
@@ -416,7 +443,7 @@ button {
   font-style: normal;
   font-size: 0.48rem;
   font-weight: 800;
-  color: #3d2a18;
+  color: #2a2118;
   display: grid;
   place-items: center;
 }
@@ -428,15 +455,15 @@ button {
 
 .feature {
   position: absolute;
-  background: #d7ecf5;
-  border: 1px solid #6d8ea0;
+  background: #8ec4de;
+  border: 1px solid #3d6f86;
   z-index: 3;
   pointer-events: none;
 }
 
 .feature.door {
-  background: #c4a46a;
-  border-color: #5c3d1e;
+  background: #d4a24a;
+  border-color: #6b4420;
 }
 
 .feature.N, .feature.S { height: 5px; width: 42%; left: 29%; }
@@ -473,6 +500,14 @@ button {
   border-radius: 16px;
   padding: 12px 14px;
   box-shadow: var(--shadow);
+}
+
+.clue-card {
+  border-top: 5px solid var(--accent, #5c5348);
+}
+
+.general-card {
+  border-top: 5px solid #3d6f86;
 }
 
 .clue-card h2,

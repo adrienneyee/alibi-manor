@@ -9,23 +9,28 @@ import {
 import { PUZZLES, PUZZLES_BY_LEVEL } from "./puzzles.js";
 
 const STORE = "alibi-manor:v1";
-const COLORS = ["#d7a15a", "#7fb39a", "#d27b6c", "#8aa4d6", "#c9b36a", "#c48bb0", "#7eb7c9", "#b7c47a", "#e0c9a0"];
+const COLORS = ["#b55248", "#2f6f62", "#3d5f96", "#8a6424", "#6b5288", "#2c6a82", "#9a5438", "#4d6a38", "#8a4a64"];
 
 const FURN_SVG = {
-  chair: `<svg viewBox="0 0 32 32"><rect x="8" y="14" width="16" height="8" rx="2" fill="#8a6232"/><rect x="9" y="8" width="14" height="7" rx="2" fill="#a67c45"/><rect x="9" y="22" width="3" height="6" fill="#5c3d1e"/><rect x="20" y="22" width="3" height="6" fill="#5c3d1e"/></svg>`,
-  couch: `<svg viewBox="0 0 32 32"><rect x="4" y="13" width="24" height="10" rx="3" fill="#6d4a78"/><rect x="5" y="9" width="22" height="7" rx="2" fill="#8a6494"/><rect x="4" y="22" width="4" height="5" fill="#4a3152"/><rect x="24" y="22" width="4" height="5" fill="#4a3152"/></svg>`,
-  bed: `<svg viewBox="0 0 32 32"><rect x="4" y="12" width="24" height="12" rx="2" fill="#d9c7a2"/><rect x="5" y="9" width="8" height="6" rx="1" fill="#f4ead4"/><rect x="4" y="22" width="24" height="3" fill="#8a6232"/></svg>`,
-  carpet: `<svg viewBox="0 0 32 32"><rect x="4" y="8" width="24" height="16" rx="2" fill="#8b3a32"/><rect x="7" y="11" width="18" height="10" rx="1" fill="#b55248"/></svg>`,
-  table: `<svg viewBox="0 0 32 32"><rect x="5" y="10" width="22" height="10" rx="1" fill="#6b4a28"/><rect x="7" y="20" width="3" height="7" fill="#4a3218"/><rect x="22" y="20" width="3" height="7" fill="#4a3218"/></svg>`,
-  shelf: `<svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" fill="#5c4630"/><rect x="8" y="9" width="16" height="3" fill="#c4a46a"/><rect x="8" y="15" width="16" height="3" fill="#c4a46a"/><rect x="8" y="21" width="16" height="3" fill="#c4a46a"/></svg>`,
-  plant: `<svg viewBox="0 0 32 32"><rect x="12" y="20" width="8" height="7" rx="1" fill="#8a6232"/><circle cx="16" cy="13" r="7" fill="#2f5d50"/><circle cx="12" cy="15" r="4" fill="#3f7a64"/></svg>`,
-  cupboard: `<svg viewBox="0 0 32 32"><rect x="7" y="5" width="18" height="22" rx="1" fill="#6b4a28"/><rect x="9" y="8" width="14" height="7" fill="#8a6232"/><rect x="9" y="17" width="14" height="7" fill="#8a6232"/><circle cx="20" cy="12" r="1" fill="#e6d3a1"/><circle cx="20" cy="21" r="1" fill="#e6d3a1"/></svg>`,
+  chair: `<svg viewBox="0 0 32 32"><rect x="8" y="14" width="16" height="8" rx="2" fill="#c9843a"/><rect x="9" y="8" width="14" height="7" rx="2" fill="#3f7f78"/><rect x="9" y="22" width="3" height="6" fill="#6b4420"/><rect x="20" y="22" width="3" height="6" fill="#6b4420"/></svg>`,
+  couch: `<svg viewBox="0 0 32 32"><rect x="4" y="13" width="24" height="10" rx="3" fill="#8d4d78"/><rect x="5" y="9" width="22" height="7" rx="2" fill="#b56b96"/><rect x="4" y="22" width="4" height="5" fill="#5a304c"/><rect x="24" y="22" width="4" height="5" fill="#5a304c"/></svg>`,
+  bed: `<svg viewBox="0 0 32 32"><rect x="4" y="12" width="24" height="12" rx="2" fill="#5d86b5"/><rect x="5" y="9" width="8" height="6" rx="1" fill="#f4f0e6"/><rect x="4" y="22" width="24" height="3" fill="#3d5a78"/></svg>`,
+  carpet: `<svg viewBox="0 0 32 32"><rect x="4" y="8" width="24" height="16" rx="2" fill="#c45c4a"/><rect x="7" y="11" width="18" height="10" rx="1" fill="#e08a62"/></svg>`,
+  table: `<svg viewBox="0 0 32 32"><rect x="5" y="10" width="22" height="10" rx="1" fill="#8a5a32"/><rect x="7" y="20" width="3" height="7" fill="#5c3a1e"/><rect x="22" y="20" width="3" height="7" fill="#5c3a1e"/></svg>`,
+  shelf: `<svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" fill="#4d6274"/><rect x="8" y="9" width="16" height="3" fill="#d7a15a"/><rect x="8" y="15" width="16" height="3" fill="#7eafc4"/><rect x="8" y="21" width="16" height="3" fill="#d9897a"/></svg>`,
+  plant: `<svg viewBox="0 0 32 32"><rect x="12" y="20" width="8" height="7" rx="1" fill="#c4784a"/><circle cx="16" cy="13" r="7" fill="#3f8a58"/><circle cx="12" cy="15" r="4" fill="#6aaa62"/></svg>`,
+  cupboard: `<svg viewBox="0 0 32 32"><rect x="7" y="5" width="18" height="22" rx="1" fill="#3f6d78"/><rect x="9" y="8" width="14" height="7" fill="#5b8d96"/><rect x="9" y="17" width="14" height="7" fill="#5b8d96"/><circle cx="20" cy="12" r="1" fill="#f0d7a2"/><circle cx="20" cy="21" r="1" fill="#f0d7a2"/></svg>`,
 };
 
 const ROOM_TINTS = [
-  "#f6e7c1", "#e2c48a", "#d7cbb4", "#efd2a8", "#cfc3a0",
-  "#e8c9a4", "#d2c4ae", "#f0d8b0", "#c8b89a", "#e4d0a8",
+  "#dcead4", "#f4d6d2", "#d4e4f4", "#f6ebc0", "#e6d8f0",
+  "#d2ebe4", "#f6dcc6", "#d9def2", "#f0d4de", "#d8ead0",
 ];
+
+function accentFor(puzzle, person) {
+  if (!person || person.role === "victim") return "#5c5348";
+  return COLORS[puzzle.people.indexOf(person) % COLORS.length];
+}
 
 const app = document.getElementById("app");
 let tick = null;
@@ -100,12 +105,12 @@ function renderHome() {
         const solved = list.filter((p) => data.solved[p.id]).length;
         return `
           <section class="level-block">
-            <div class="level-head"><h2>${label}</h2><span>${solved}/${list.length} closed · ${blurb}</span></div>
+            <div class="level-head"><h2><span class="badge ${id}">${label}</span></h2><span>${solved}/${list.length} closed · ${blurb}</span></div>
             <div class="case-grid">
               ${list.map((p) => {
                 const done = data.solved[p.id];
                 const saved = data.games[p.id];
-                return `<button class="case-card" data-play="${p.id}">
+                return `<button class="case-card ${id}" data-play="${p.id}">
                   <span><strong>${p.title}</strong><small>${p.size}×${p.size} · ${p.people.length} people · ${p.roomNames.length} rooms${saved && !done ? " · in progress" : ""}</small></span>
                   <span class="seal">${done ? "Closed" : "Open"}</span>
                 </button>`;
@@ -255,7 +260,7 @@ function renderPlay(id) {
     app.innerHTML = `
       <div class="shell">
         <header class="topbar">
-          <a class="brand" href="#/"><strong>Alibi Manor</strong><span>${puzzle.difficulty} · ${puzzle.size}×${puzzle.size}</span></a>
+          <a class="brand" href="#/"><strong>Alibi Manor</strong><span><span class="badge ${puzzle.difficulty}">${puzzle.difficulty}</span> · ${puzzle.size}×${puzzle.size}</span></a>
           <div class="nav-actions">
             <span class="timer" id="timer">${fmtTime(game.elapsed)}</span>
             <a class="btn ghost" href="#/howto">Rules</a>
@@ -271,8 +276,8 @@ function renderPlay(id) {
             </div>
             <div class="suspects">
               ${puzzle.people.map((p, i) => `
-                <button class="suspect ${game.selected === p.id ? "active" : ""} ${game.placements[p.id] ? "placed" : ""}" data-person="${p.id}">
-                  <span class="dot" style="background:${p.role === "victim" ? "#f7f1e4" : COLORS[i % COLORS.length]}">${p.role === "victim" ? "V" : initials(p.name)}</span>
+                <button class="suspect ${game.selected === p.id ? "active" : ""} ${game.placements[p.id] ? "placed" : ""}" data-person="${p.id}" style="--accent:${accentFor(puzzle, p)}">
+                  <span class="dot" style="background:${accentFor(puzzle, p)}">${p.role === "victim" ? "V" : initials(p.name)}</span>
                   <small>${p.role === "victim" ? "Victim" : p.name.split(" ")[0]}</small>
                 </button>`).join("")}
             </div>
@@ -294,7 +299,7 @@ function renderPlay(id) {
             ${allPlaced ? `<button class="btn wax" data-accuse style="width:100%;margin-top:6px">Accuse the murderer</button>` : ""}
           </div>
           <div class="play-side">
-            <section class="clue-card">
+            <section class="clue-card" style="--accent:${accentFor(puzzle, selected)}">
               <h2>${selected.role === "victim" ? selected.name + ", the victim" : selected.name}</h2>
               ${selected.role === "victim"
                 ? "<p>No alibi was recorded. Place the victim by deduction. The murderer is the only other person in that room.</p>"
@@ -350,7 +355,7 @@ function boardHtml(puzzle, game) {
         ${puzzle.doors.filter((f) => f.r === r && f.c === c).map((f) => `<i class="feature door ${f.dir}"></i>`).join("")}
         ${!who && game.xmarks[r + "," + c] ? `<span class="xmark">×</span>` : ""}
         ${!who && pencils.length ? `<span class="pencils">${pencils.map((id) => `<i>${id === "victim" ? "V" : initials(puzzle.people.find((p) => p.id === id).name)}</i>`).join("")}</span>` : ""}
-        ${person ? `<span class="token ${person.role === "victim" ? "role-victim" : "role-suspect"}" style="background:${person.role === "victim" ? "#f7f1e4" : COLORS[idx % COLORS.length]}">${person.role === "victim" ? "V" : initials(person.name)}</span>` : ""}
+        ${person ? `<span class="token ${person.role === "victim" ? "role-victim" : "role-suspect"}" style="background:${accentFor(puzzle, person)}">${person.role === "victim" ? "V" : initials(person.name)}</span>` : ""}
       </button>`;
     }
   }
