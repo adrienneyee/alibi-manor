@@ -1,0 +1,10 @@
+{
+  "name": "alibi-manor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "node scripts/generate-puzzles.mjs",
+    "verify": "node scripts/verify-puzzles.mjs",
+    "start": "python3 -m http.server 4173 --bind 127.0.0.1"
+  }
+}

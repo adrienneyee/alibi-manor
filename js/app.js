@@ -1,0 +1,587 @@
+import {
+  clueHolds,
+  formatClue,
+  isOccupiable,
+  murdererFromPlacement,
+  placementLegal,
+  roomAt,
+} from "./engine.js";
+import { PUZZLES, PUZZLES_BY_LEVEL } from "./puzzles.js";
+
+const STORE = "alibi-manor:v1";
+const COLORS = ["#d7a15a", "#7fb39a", "#d27b6c", "#8aa4d6", "#c9b36a", "#c48bb0", "#7eb7c9", "#b7c47a", "#e0c9a0"];
+
+const FURN_SVG = {
+  chair: `<svg viewBox="0 0 32 32"><rect x="8" y="14" width="16" height="8" rx="2" fill="#8a6232"/><rect x="9" y="8" width="14" height="7" rx="2" fill="#a67c45"/><rect x="9" y="22" width="3" height="6" fill="#5c3d1e"/><rect x="20" y="22" width="3" height="6" fill="#5c3d1e"/></svg>`,
+  couch: `<svg viewBox="0 0 32 32"><rect x="4" y="13" width="24" height="10" rx="3" fill="#6d4a78"/><rect x="5" y="9" width="22" height="7" rx="2" fill="#8a6494"/><rect x="4" y="22" width="4" height="5" fill="#4a3152"/><rect x="24" y="22" width="4" height="5" fill="#4a3152"/></svg>`,
+  bed: `<svg viewBox="0 0 32 32"><rect x="4" y="12" width="24" height="12" rx="2" fill="#d9c7a2"/><rect x="5" y="9" width="8" height="6" rx="1" fill="#f4ead4"/><rect x="4" y="22" width="24" height="3" fill="#8a6232"/></svg>`,
+  carpet: `<svg viewBox="0 0 32 32"><rect x="4" y="8" width="24" height="16" rx="2" fill="#8b3a32"/><rect x="7" y="11" width="18" height="10" rx="1" fill="#b55248"/></svg>`,
+  table: `<svg viewBox="0 0 32 32"><rect x="5" y="10" width="22" height="10" rx="1" fill="#6b4a28"/><rect x="7" y="20" width="3" height="7" fill="#4a3218"/><rect x="22" y="20" width="3" height="7" fill="#4a3218"/></svg>`,
+  shelf: `<svg viewBox="0 0 32 32"><rect x="6" y="6" width="20" height="20" fill="#5c4630"/><rect x="8" y="9" width="16" height="3" fill="#c4a46a"/><rect x="8" y="15" width="16" height="3" fill="#c4a46a"/><rect x="8" y="21" width="16" height="3" fill="#c4a46a"/></svg>`,
+  plant: `<svg viewBox="0 0 32 32"><rect x="12" y="20" width="8" height="7" rx="1" fill="#8a6232"/><circle cx="16" cy="13" r="7" fill="#2f5d50"/><circle cx="12" cy="15" r="4" fill="#3f7a64"/></svg>`,
+  cupboard: `<svg viewBox="0 0 32 32"><rect x="7" y="5" width="18" height="22" rx="1" fill="#6b4a28"/><rect x="9" y="8" width="14" height="7" fill="#8a6232"/><rect x="9" y="17" width="14" height="7" fill="#8a6232"/><circle cx="20" cy="12" r="1" fill="#e6d3a1"/><circle cx="20" cy="21" r="1" fill="#e6d3a1"/></svg>`,
+};
+
+const ROOM_TINTS = [
+  "#f6e7c1", "#e2c48a", "#d7cbb4", "#efd2a8", "#cfc3a0",
+  "#e8c9a4", "#d2c4ae", "#f0d8b0", "#c8b89a", "#e4d0a8",
+];
+
+const app = document.getElementById("app");
+let tick = null;
+let current = null;
+
+function loadStore() {
+  try {
+    return JSON.parse(localStorage.getItem(STORE) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveStore(data) {
+  localStorage.setItem(STORE, JSON.stringify(data));
+}
+
+function progress() {
+  const data = loadStore();
+  data.solved = data.solved || {};
+  data.games = data.games || {};
+  data.settings = data.settings || { autoCross: true };
+  return data;
+}
+
+function puzzleById(id) {
+  return PUZZLES.find((p) => p.id === id);
+}
+
+function route() {
+  const hash = location.hash.replace(/^#/, "") || "/";
+  const parts = hash.split("/").filter(Boolean);
+  if (parts[0] === "howto") return renderHowto();
+  if (parts[0] === "play" && parts[1]) return renderPlay(parts[1]);
+  return renderHome();
+}
+
+function nav(path) {
+  location.hash = path;
+}
+
+function fmtTime(ms) {
+  const s = Math.floor((ms || 0) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function initials(name) {
+  return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+}
+
+function renderHome() {
+  stopTimer();
+  current = null;
+  const data = progress();
+  const levels = [
+    ["hard", "Hard", "7×7 floor plans, chained alibis"],
+    ["expert", "Expert", "8×8, relational and counting clues"],
+    ["diabolical", "Diabolical", "9×9, sparse clues, long deductions"],
+  ];
+  app.innerHTML = `
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="#/"><strong>Alibi Manor</strong><span>A logic mystery in a locked house</span></a>
+        <div class="nav-actions"><a class="btn ghost" href="#/howto">How to play</a></div>
+      </header>
+      <section class="hero">
+        <h1>Every guest has a place.<br/>Only one was alone with the victim.</h1>
+        <p>Read the floor plan, weigh each alibi, and seat the household. No two people share a row or a column. The murderer is the only person who shared a room with the victim.</p>
+      </section>
+      ${levels.map(([id, label, blurb]) => {
+        const list = PUZZLES_BY_LEVEL[id] || [];
+        const solved = list.filter((p) => data.solved[p.id]).length;
+        return `
+          <section class="level-block">
+            <div class="level-head"><h2>${label}</h2><span>${solved}/${list.length} closed · ${blurb}</span></div>
+            <div class="case-grid">
+              ${list.map((p) => {
+                const done = data.solved[p.id];
+                const saved = data.games[p.id];
+                return `<button class="case-card" data-play="${p.id}">
+                  <span><strong>${p.title}</strong><small>${p.size}×${p.size} · ${p.people.length} people · ${p.roomNames.length} rooms${saved && !done ? " · in progress" : ""}</small></span>
+                  <span class="seal">${done ? "Closed" : "Open"}</span>
+                </button>`;
+              }).join("")}
+            </div>
+          </section>`;
+      }).join("")}
+    </div>`;
+  app.querySelectorAll("[data-play]").forEach((btn) => {
+    btn.addEventListener("click", () => nav("/play/" + btn.dataset.play));
+  });
+}
+
+function renderHowto() {
+  stopTimer();
+  current = null;
+  app.innerHTML = `
+    <div class="shell">
+      <header class="topbar">
+        <a class="brand" href="#/"><strong>Alibi Manor</strong><span>How to play</span></a>
+        <div class="nav-actions"><a class="btn" href="#/">Cases</a></div>
+      </header>
+      <article class="howto">
+        <h1>How to play</h1>
+        <p>Alibi Manor is a placement mystery. The house is a square grid split into named rooms by thick walls. Put every person on exactly one square, then name the murderer.</p>
+        <h2>The house</h2>
+        <ul>
+          <li>Thick lines are walls. Open edges are floor inside a room.</li>
+          <li>People may stand on empty squares, chairs, couches, beds, or carpets.</li>
+          <li>Tables, shelves, plants, and cupboards block a square.</li>
+          <li>Windows and doors sit on walls. A person beside one occupies that square.</li>
+          <li>Beside means orthogonally adjacent and in the same room.</li>
+        </ul>
+        <h2>The household</h2>
+        <ul>
+          <li>Each suspect and the victim occupy one square.</li>
+          <li>No two people share a row or a column.</li>
+          <li>If a case has more rows than people, a house note says how many rows and columns are empty.</li>
+          <li>The victim’s square is never given. Deduce it with everyone else.</li>
+        </ul>
+        <h2>The alibis</h2>
+        <ul>
+          <li>Every clue is true in the finished house.</li>
+          <li>Clues may name a room, furniture, a window, or another person.</li>
+          <li>Harder cases use negations, counts, and relative positions such as directly north of.</li>
+          <li>Each case has one solution, reachable by deduction.</li>
+        </ul>
+        <h2>The accusation</h2>
+        <p>When every person is placed, accuse the murderer: the one person who was alone in a room with the victim.</p>
+        <h2>Controls</h2>
+        <ul>
+          <li>Tap a person, then tap a square to place them. Tap the same square again to lift them.</li>
+          <li>Use X marks or pencil marks for squares you have ruled out or are still weighing.</li>
+          <li>Auto-cross can mark the rest of a row and column after a placement.</li>
+          <li>Undo, erase, check, and reveal sit on the tool bar. Progress stays in this browser.</li>
+        </ul>
+        <div class="legend">
+          <div>Chair, couch, bed, carpet: occupiable</div>
+          <div>Table, shelf, plant, cupboard: blocked</div>
+          <div>Pale bar on a wall: window</div>
+          <div>Brass bar on a wall: door</div>
+        </div>
+      </article>
+    </div>`;
+}
+
+function emptyGame(puzzle) {
+  return {
+    selected: puzzle.people.find((p) => p.role === "suspect").id,
+    mode: "place",
+    placements: {},
+    xmarks: {},
+    pencils: {},
+    elapsed: 0,
+    undo: [],
+    message: "",
+    messageKind: "",
+    accused: null,
+    revealed: false,
+    modal: "",
+  };
+}
+
+function snapshot(game) {
+  return {
+    placements: JSON.parse(JSON.stringify(game.placements)),
+    xmarks: JSON.parse(JSON.stringify(game.xmarks)),
+    pencils: JSON.parse(JSON.stringify(game.pencils)),
+  };
+}
+
+function persistGame(puzzle, game) {
+  const data = progress();
+  data.games[puzzle.id] = {
+    selected: game.selected,
+    mode: game.mode === "erase" ? "place" : game.mode,
+    placements: game.placements,
+    xmarks: game.xmarks,
+    pencils: game.pencils,
+    elapsed: game.elapsed,
+    accused: game.accused,
+    revealed: game.revealed,
+  };
+  saveStore(data);
+}
+
+function loadGame(puzzle) {
+  const saved = progress().games[puzzle.id];
+  const game = emptyGame(puzzle);
+  if (saved) Object.assign(game, saved, { undo: [], message: "", messageKind: "", modal: "" });
+  return game;
+}
+
+function occupantAt(game, r, c) {
+  return Object.entries(game.placements).find(([, pos]) => pos.r === r && pos.c === c)?.[0] || null;
+}
+
+function pushUndo(game) {
+  game.undo.push(snapshot(game));
+  if (game.undo.length > 80) game.undo.shift();
+}
+
+function autoCross(puzzle, game, r, c) {
+  if (!progress().settings.autoCross) return;
+  for (let i = 0; i < puzzle.size; i++) {
+    if (i !== c && !occupantAt(game, r, i)) game.xmarks[r + "," + i] = true;
+    if (i !== r && !occupantAt(game, i, c)) game.xmarks[i + "," + c] = true;
+  }
+}
+
+function renderPlay(id) {
+  const puzzle = puzzleById(id);
+  if (!puzzle) {
+    nav("/");
+    return;
+  }
+  const game = loadGame(puzzle);
+  const started = Date.now() - game.elapsed;
+  current = { puzzle, game, started };
+
+  const draw = () => {
+    game.elapsed = Date.now() - started;
+    persistGame(puzzle, game);
+    const data = progress();
+    const selected = puzzle.people.find((p) => p.id === game.selected);
+    const allPlaced = puzzle.people.every((p) => game.placements[p.id]);
+    app.innerHTML = `
+      <div class="shell">
+        <header class="topbar">
+          <a class="brand" href="#/"><strong>Alibi Manor</strong><span>${puzzle.difficulty} · ${puzzle.size}×${puzzle.size}</span></a>
+          <div class="nav-actions">
+            <span class="timer" id="timer">${fmtTime(game.elapsed)}</span>
+            <a class="btn ghost" href="#/howto">Rules</a>
+          </div>
+        </header>
+        <div class="play-layout">
+          <div>
+            <div class="play-head">
+              <div>
+                <h1>${puzzle.title}</h1>
+                <div class="meta">${puzzle.roomNames.join(" · ")}</div>
+              </div>
+            </div>
+            <div class="suspects">
+              ${puzzle.people.map((p, i) => `
+                <button class="suspect ${game.selected === p.id ? "active" : ""} ${game.placements[p.id] ? "placed" : ""}" data-person="${p.id}">
+                  <span class="dot" style="background:${p.role === "victim" ? "#f7f1e4" : COLORS[i % COLORS.length]}">${p.role === "victim" ? "V" : initials(p.name)}</span>
+                  <small>${p.role === "victim" ? "Victim" : p.name.split(" ")[0]}</small>
+                </button>`).join("")}
+            </div>
+            <div class="board-wrap" style="margin-top:8px">
+              <div class="board ${puzzle.size >= 8 ? "dense" : ""}" style="--n:${puzzle.size}">${boardHtml(puzzle, game)}</div>
+            </div>
+            <div class="room-key">${puzzle.roomNames.map((name, i) => `<span><i style="background:${ROOM_TINTS[i % ROOM_TINTS.length]}"></i>${name}</span>`).join("")}</div>
+            <div class="tools" style="margin-top:8px">
+              <button class="tool ${game.mode === "place" ? "on" : ""}" data-mode="place">Place</button>
+              <button class="tool ${game.mode === "x" ? "on" : ""}" data-mode="x">X mark</button>
+              <button class="tool ${game.mode === "pencil" ? "on" : ""}" data-mode="pencil">Pencil</button>
+              <button class="tool ${data.settings.autoCross ? "on" : ""}" data-autox>Auto X</button>
+              <button class="tool" data-undo>Undo</button>
+              <button class="tool ${game.mode === "erase" ? "on" : ""}" data-erase>Erase</button>
+              <button class="tool" data-check>Check</button>
+              <button class="tool" data-reveal>Reveal</button>
+            </div>
+            <p class="status ${game.messageKind}">${game.message || "Select a person, then tap a square."}</p>
+            ${allPlaced ? `<button class="btn wax" data-accuse style="width:100%;margin-top:6px">Accuse the murderer</button>` : ""}
+          </div>
+          <div class="play-side">
+            <section class="clue-card">
+              <h2>${selected.role === "victim" ? selected.name + ", the victim" : selected.name}</h2>
+              ${selected.role === "victim"
+                ? "<p>No alibi was recorded. Place the victim by deduction. The murderer is the only other person in that room.</p>"
+                : `<ul>${(selected.clues || []).map((clue) => `<li>${formatClue(puzzle, { ...clue, subject: selected.id }, selected.name.split(" ")[0])}</li>`).join("") || "<li>No personal note survived. Use the house and the other alibis.</li>"}</ul>`}
+            </section>
+            <section class="general-card">
+              <h2>House notes</h2>
+              <ul>
+                <li>No two people share a row or a column.</li>
+                <li>Nobody stands on a table, shelf, plant, or cupboard.</li>
+                ${(puzzle.generalClues || []).map((clue) => `<li>${formatClue(puzzle, clue)}</li>`).join("")}
+              </ul>
+            </section>
+          </div>
+        </div>
+      </div>
+      ${game.modal || ""}`;
+    bindPlay(puzzle, game, draw);
+  };
+
+  stopTimer();
+  tick = setInterval(() => {
+    if (!current) return;
+    current.game.elapsed = Date.now() - current.started;
+    const el = document.getElementById("timer");
+    if (el) el.textContent = fmtTime(current.game.elapsed);
+    persistGame(current.puzzle, current.game);
+  }, 1000);
+  draw();
+}
+
+function boardHtml(puzzle, game) {
+  const n = puzzle.size;
+  let html = "";
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const room = roomAt(puzzle, r, c);
+      const walls = [];
+      if (r === 0 || roomAt(puzzle, r - 1, c) !== room) walls.push("wall-n");
+      if (r === n - 1 || roomAt(puzzle, r + 1, c) !== room) walls.push("wall-s");
+      if (c === 0 || roomAt(puzzle, r, c - 1) !== room) walls.push("wall-w");
+      if (c === n - 1 || roomAt(puzzle, r, c + 1) !== room) walls.push("wall-e");
+      const showLabel = (r === 0 || roomAt(puzzle, r - 1, c) !== room) && (c === 0 || roomAt(puzzle, r, c - 1) !== room);
+      const obj = puzzle.objects[r][c];
+      const who = occupantAt(game, r, c);
+      const person = who ? puzzle.people.find((p) => p.id === who) : null;
+      const idx = person ? puzzle.people.indexOf(person) : 0;
+      const pencils = game.pencils[r + "," + c] || [];
+      html += `<button class="cell ${walls.join(" ")}" data-r="${r}" data-c="${c}" style="background:${ROOM_TINTS[room % ROOM_TINTS.length]}">
+        ${showLabel ? `<span class="room-label">${puzzle.roomNames[room]}</span>` : ""}
+        ${obj ? `<span class="furn">${FURN_SVG[obj]}</span>` : ""}
+        ${puzzle.windows.filter((f) => f.r === r && f.c === c).map((f) => `<i class="feature ${f.dir}"></i>`).join("")}
+        ${puzzle.doors.filter((f) => f.r === r && f.c === c).map((f) => `<i class="feature door ${f.dir}"></i>`).join("")}
+        ${!who && game.xmarks[r + "," + c] ? `<span class="xmark">×</span>` : ""}
+        ${!who && pencils.length ? `<span class="pencils">${pencils.map((id) => `<i>${id === "victim" ? "V" : initials(puzzle.people.find((p) => p.id === id).name)}</i>`).join("")}</span>` : ""}
+        ${person ? `<span class="token ${person.role === "victim" ? "role-victim" : "role-suspect"}" style="background:${person.role === "victim" ? "#f7f1e4" : COLORS[idx % COLORS.length]}">${person.role === "victim" ? "V" : initials(person.name)}</span>` : ""}
+      </button>`;
+    }
+  }
+  return html;
+}
+
+function bindPlay(puzzle, game, redraw) {
+  app.querySelectorAll("[data-person]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      game.selected = btn.dataset.person;
+      if (game.mode === "erase") game.mode = "place";
+      redraw();
+    });
+  });
+  app.querySelectorAll("[data-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      game.mode = btn.dataset.mode;
+      redraw();
+    });
+  });
+  app.querySelector("[data-autox]")?.addEventListener("click", () => {
+    const data = progress();
+    data.settings.autoCross = !data.settings.autoCross;
+    saveStore(data);
+    redraw();
+  });
+  app.querySelector("[data-undo]")?.addEventListener("click", () => {
+    const snap = game.undo.pop();
+    if (snap) {
+      game.placements = snap.placements;
+      game.xmarks = snap.xmarks;
+      game.pencils = snap.pencils;
+    }
+    redraw();
+  });
+  app.querySelector("[data-erase]")?.addEventListener("click", () => {
+    game.mode = "erase";
+    game.message = "Tap a square to clear it.";
+    game.messageKind = "";
+    redraw();
+  });
+  app.querySelector("[data-check]")?.addEventListener("click", () => {
+    const result = checkGame(puzzle, game);
+    game.message = result.message;
+    game.messageKind = result.ok ? "good" : "bad";
+    redraw();
+  });
+  app.querySelector("[data-reveal]")?.addEventListener("click", () => {
+    game.modal = `<div class="modal"><div class="modal-card">
+      <h2>Reveal the house?</h2>
+      <p>This fills the true positions and closes the case without an accusation.</p>
+      <div class="nav-actions">
+        <button class="btn" data-cancel>Keep working</button>
+        <button class="btn wax" data-confirm-reveal>Reveal</button>
+      </div>
+    </div></div>`;
+    redraw();
+  });
+  app.querySelector("[data-accuse]")?.addEventListener("click", () => openAccuse(puzzle, game, redraw));
+  app.querySelectorAll(".cell").forEach((cell) => {
+    cell.addEventListener("click", () => {
+      onCell(puzzle, game, Number(cell.dataset.r), Number(cell.dataset.c));
+      redraw();
+    });
+  });
+  app.querySelector("[data-cancel]")?.addEventListener("click", () => {
+    game.modal = "";
+    redraw();
+  });
+  app.querySelector("[data-confirm-reveal]")?.addEventListener("click", () => {
+    pushUndo(game);
+    game.placements = JSON.parse(JSON.stringify(puzzle.solution));
+    game.revealed = true;
+    game.modal = "";
+    game.message = "The house is revealed.";
+    game.messageKind = "";
+    redraw();
+  });
+  app.querySelectorAll("[data-accuse-id]").forEach((btn) => {
+    btn.addEventListener("click", () => finishAccuse(puzzle, game, btn.dataset.accuseId, redraw));
+  });
+  app.querySelector("[data-home]")?.addEventListener("click", () => nav("/"));
+}
+
+function onCell(puzzle, game, r, c) {
+  const key = r + "," + c;
+  if (game.mode === "erase") {
+    pushUndo(game);
+    const who = occupantAt(game, r, c);
+    if (who) delete game.placements[who];
+    delete game.xmarks[key];
+    delete game.pencils[key];
+    return;
+  }
+  if (game.mode === "x") {
+    if (occupantAt(game, r, c)) return;
+    pushUndo(game);
+    if (game.xmarks[key]) delete game.xmarks[key];
+    else game.xmarks[key] = true;
+    return;
+  }
+  if (game.mode === "pencil") {
+    if (occupantAt(game, r, c) || !game.selected) return;
+    pushUndo(game);
+    const list = new Set(game.pencils[key] || []);
+    if (list.has(game.selected)) list.delete(game.selected);
+    else list.add(game.selected);
+    game.pencils[key] = [...list];
+    return;
+  }
+  if (!game.selected) return;
+  if (!isOccupiable(puzzle, r, c)) {
+    game.message = "Nobody can stand there.";
+    game.messageKind = "bad";
+    return;
+  }
+  const sitting = occupantAt(game, r, c);
+  if (sitting && sitting !== game.selected) {
+    game.message = "That square is already taken.";
+    game.messageKind = "bad";
+    return;
+  }
+  const prev = game.placements[game.selected];
+  if (prev && prev.r === r && prev.c === c) {
+    pushUndo(game);
+    delete game.placements[game.selected];
+    return;
+  }
+  for (const [id, pos] of Object.entries(game.placements)) {
+    if (id !== game.selected && (pos.r === r || pos.c === c)) {
+      game.message = "That row or column is already occupied.";
+      game.messageKind = "bad";
+      return;
+    }
+  }
+  pushUndo(game);
+  game.placements[game.selected] = { r, c };
+  delete game.xmarks[key];
+  delete game.pencils[key];
+  autoCross(puzzle, game, r, c);
+  game.message = "";
+  game.messageKind = "";
+}
+
+function clueReady(puzzle, clue, subject, placement) {
+  if (subject && !placement[subject]) return false;
+  if (clue.other && !placement[clue.other]) return false;
+  if (["alone", "not_alone", "nobody_with", "room_count_eq", "room_count_at_least", "room_count_at_most", "empty_rows_cols"].includes(clue.type)) {
+    return puzzle.people.every((p) => placement[p.id]);
+  }
+  return true;
+}
+
+function checkGame(puzzle, game) {
+  const placement = game.placements;
+  if (!placementLegal(puzzle, placement, { requireComplete: false })) {
+    return { ok: false, message: "Someone is on a blocked square, or a row or column is shared." };
+  }
+  for (const person of puzzle.people) {
+    if (!placement[person.id]) continue;
+    for (const clue of person.clues || []) {
+      const full = { ...clue, subject: person.id };
+      if (!clueReady(puzzle, full, person.id, placement)) continue;
+      if (!clueHolds(puzzle, full, placement)) {
+        return { ok: false, message: `${person.name}'s alibi does not match the current placement.` };
+      }
+    }
+  }
+  if (puzzle.people.every((p) => placement[p.id])) {
+    for (const clue of puzzle.generalClues || []) {
+      if (!clueHolds(puzzle, clue, placement)) {
+        return { ok: false, message: "A house note does not match the current placement." };
+      }
+    }
+    if (!murdererFromPlacement(puzzle, placement)) {
+      return { ok: false, message: "The victim is not alone with exactly one other person." };
+    }
+    return { ok: true, message: "No contradiction. The household matches every alibi." };
+  }
+  return { ok: true, message: "No contradiction in the squares placed so far." };
+}
+
+function openAccuse(puzzle, game, redraw) {
+  if (!puzzle.people.every((p) => game.placements[p.id])) return;
+  if (!placementLegal(puzzle, game.placements, { requireComplete: true })) {
+    game.message = "Finish a consistent house before you accuse anyone.";
+    game.messageKind = "bad";
+    redraw();
+    return;
+  }
+  game.modal = `<div class="modal"><div class="modal-card">
+    <h2>Who was alone with the victim?</h2>
+    <p>Name the murderer. The house is already set.</p>
+    <div class="accuse-list">
+      ${puzzle.people.filter((p) => p.role === "suspect").map((p) => `<button class="btn" data-accuse-id="${p.id}">${p.name}</button>`).join("")}
+    </div>
+    <button class="btn ghost" data-cancel>Not yet</button>
+  </div></div>`;
+  redraw();
+}
+
+function finishAccuse(puzzle, game, suspectId, redraw) {
+  const murderer = murdererFromPlacement(puzzle, game.placements);
+  const person = puzzle.people.find((p) => p.id === suspectId);
+  const victim = puzzle.people.find((p) => p.role === "victim");
+  if (murderer === suspectId) {
+    const data = progress();
+    data.solved[puzzle.id] = { time: game.elapsed, at: Date.now() };
+    saveStore(data);
+    game.accused = suspectId;
+    game.modal = `<div class="modal"><div class="modal-card reveal">
+      <p>The east door is shut. The house goes quiet.</p>
+      <div class="who">${person.name}</div>
+      <p>was the only person alone with ${victim.name}.</p>
+      <p>Case closed in ${fmtTime(game.elapsed)}.</p>
+      <button class="btn primary" data-home>Return to the cases</button>
+    </div></div>`;
+  } else {
+    game.modal = `<div class="modal"><div class="modal-card">
+      <h2>That accusation does not hold.</h2>
+      <p>${person.name} was not the one person alone with the victim. Look again at the rooms.</p>
+      <button class="btn" data-cancel>Return to the house</button>
+    </div></div>`;
+  }
+  redraw();
+}
+
+function stopTimer() {
+  if (tick) clearInterval(tick);
+  tick = null;
+}
+
+window.addEventListener("hashchange", route);
+route();
