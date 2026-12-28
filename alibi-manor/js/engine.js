@@ -1095,10 +1095,11 @@ export function verifyPuzzle(puzzle) {
   const matches =
     unique &&
     deduction.solved &&
+    Boolean(solutions[0] && deduction.placement) &&
     puzzle.people.every((p) => {
       const a = solutions[0][p.id];
       const b = deduction.placement[p.id];
-      return a.r === b.r && a.c === b.c;
+      return a && b && a.r === b.r && a.c === b.c;
     });
   const murderer = unique ? murdererFromPlacement(puzzle, solutions[0]) : null;
   return {

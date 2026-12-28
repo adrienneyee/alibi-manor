@@ -8,7 +8,7 @@ import {
 } from "./engine.js";
 import { PUZZLES, PUZZLES_BY_LEVEL } from "./puzzles.js";
 
-const STORE = "alibi-manor:v1";
+const STORE = "alibi-manor:v2";
 const COLORS = ["#b55248", "#2f6f62", "#3d5f96", "#8a6424", "#6b5288", "#2c6a82", "#9a5438", "#4d6a38", "#8a4a64"];
 
 const FURN_SVG = {
@@ -86,9 +86,9 @@ function renderHome() {
   current = null;
   const data = progress();
   const levels = [
-    ["hard", "Hard", "7×7 floor plans, chained alibis"],
-    ["expert", "Expert", "8×8, relational and counting clues"],
-    ["diabolical", "Diabolical", "9×9, sparse clues, long deductions"],
+    ["hard", "Hard", "9×9 · 7 people · two empty rows and columns"],
+    ["expert", "Expert", "9×9 · 8 people · one empty row and column"],
+    ["diabolical", "Diabolical", "9×9 · 9 people · sparse clues, deeper deduction"],
   ];
   app.innerHTML = `
     <div class="shell">
@@ -135,7 +135,7 @@ function renderHowto() {
       </header>
       <article class="howto">
         <h1>How to play</h1>
-        <p>Alibi Manor is a placement mystery. The house is a square grid split into named rooms by thick walls. Put every person on exactly one square, then name the murderer.</p>
+        <p>Alibi Manor is a placement mystery. Every case is a 9×9 house split into named rooms by thick walls. Put every person on exactly one square, then name the murderer.</p>
         <h2>The house</h2>
         <ul>
           <li>Thick lines are walls. Open edges are floor inside a room.</li>
@@ -258,7 +258,7 @@ function renderPlay(id) {
     const selected = puzzle.people.find((p) => p.id === game.selected);
     const allPlaced = puzzle.people.every((p) => game.placements[p.id]);
     app.innerHTML = `
-      <div class="shell">
+      <div class="shell play">
         <header class="topbar">
           <a class="brand" href="#/"><strong>Alibi Manor</strong><span><span class="badge ${puzzle.difficulty}">${puzzle.difficulty}</span> · ${puzzle.size}×${puzzle.size}</span></a>
           <div class="nav-actions">
@@ -282,7 +282,7 @@ function renderPlay(id) {
                 </button>`).join("")}
             </div>
             <div class="board-wrap" style="margin-top:8px">
-              <div class="board ${puzzle.size >= 8 ? "dense" : ""}" style="--n:${puzzle.size}">${boardHtml(puzzle, game)}</div>
+              <div class="board dense" style="--n:${puzzle.size}">${boardHtml(puzzle, game)}</div>
             </div>
             <div class="room-key">${puzzle.roomNames.map((name, i) => `<span><i style="background:${ROOM_TINTS[i % ROOM_TINTS.length]}"></i>${name}</span>`).join("")}</div>
             <div class="tools" style="margin-top:8px">

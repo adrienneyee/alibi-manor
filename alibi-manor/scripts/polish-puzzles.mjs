@@ -42,6 +42,7 @@ function trimGeneral(puzzle) {
   while (changed) {
     changed = false;
     for (let i = 0; i < current.generalClues.length; i++) {
+      if (current.generalClues[i].type === "empty_rows_cols") continue;
       const next = clone(current);
       next.generalClues.splice(i, 1);
       if (verifyPuzzle(next).ok) {

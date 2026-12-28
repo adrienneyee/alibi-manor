@@ -116,9 +116,10 @@ const TITLES = [
 ];
 
 const LEVELS = {
-  hard: { size: 7, suspects: 6, rooms: [6, 7], count: 36, empty: false },
-  expert: { size: 8, suspects: 7, rooms: [7, 8], count: 36, empty: false },
-  diabolical: { size: 9, suspects: 8, rooms: [8, 10], count: 36, emptyChance: 0.35 },
+  // Every case is 9×9. Difficulty comes from household size, empty lines, and clue depth.
+  hard: { size: 9, suspects: 6, rooms: [7, 8], count: 36 },
+  expert: { size: 9, suspects: 7, rooms: [8, 9], count: 36 },
+  diabolical: { size: 9, suspects: 8, rooms: [8, 10], count: 36 },
 };
 
 function idx(n, r, c) {
@@ -447,12 +448,13 @@ function uniqueOnly(puzzle) {
 function solvableUnique(puzzle) {
   if (!uniqueOnly(puzzle)) return false;
   const deduction = deduce(puzzle, { allowContradiction: true, maxTrials: 80 });
-  if (!deduction.solved) return false;
-  const sols = findSolutions(puzzle, 1, { maxNodes: 60000 });
+  if (!deduction.solved || !deduction.placement) return false;
+  const sols = findSolutions(puzzle, 1, { maxNodes: 100000 });
+  if (!sols[0] || sols.aborted) return false;
   return puzzle.people.every((p) => {
     const a = sols[0][p.id];
     const b = deduction.placement[p.id];
-    return a.r === b.r && a.c === b.c;
+    return a && b && a.r === b.r && a.c === b.c;
   });
 }
 
@@ -503,6 +505,7 @@ function minimizeClues(puzzle, personal, general, rng, level) {
       if (Date.now() - t0 > budget) break;
       const idx = currentGeneral.indexOf(item);
       if (idx < 0) continue;
+      if (item.clue.type === "empty_rows_cols") continue;
       const nextG = currentGeneral.slice();
       nextG.splice(idx, 1);
       const candidate = stillGood(currentPersonal, nextG, needDeduction);
@@ -572,8 +575,7 @@ function makePeople(levelCfg, rng, victimName) {
 function buildBase(level, seed) {
   const cfg = LEVELS[level];
   const rng = mulberry32(seed);
-  const empty = cfg.emptyChance && rng() < cfg.emptyChance;
-  const suspects = empty ? cfg.suspects - 1 : cfg.suspects;
+  const suspects = cfg.suspects;
   const size = cfg.size;
   const roomTarget = cfg.rooms[0] + Math.floor(rng() * (cfg.rooms[1] - cfg.rooms[0] + 1));
   const { grid, roomCount } = generateRooms(size, roomTarget, rng);
@@ -647,13 +649,13 @@ export function generateOne(level, seed, title) {
         return true;
       })
       .sort((a, b) => rank(a) - rank(b));
-    const take = preferred.slice(0, level === "hard" ? 7 : 8);
+    const take = preferred.slice(0, level === "diabolical" ? 7 : 8);
     for (const clue of take) personal.push({ subject: person.id, clue });
   }
   const general = generalTrueClues(puzzle, placement, rng)
     .filter((clue) => {
       if (clue.type === "empty_rows_cols") return true;
-      if (level === "hard") return clue.type === "room_count_eq" && rng() < 0.5;
+      if (level === "hard") return (clue.type === "room_count_eq" || clue.type === "nobody_with") && rng() < 0.55;
       if (clue.type === "room_count_at_most") return rng() < 0.3;
       return rng() < 0.7;
     })
@@ -677,18 +679,33 @@ export function generateOne(level, seed, title) {
   const check = verifyPuzzle(minimized);
   if (!check.ok) return null;
 
-  // Difficulty gates: harder levels should not be trivial giveaway sheets.
+  // Difficulty gates: every case is 9×9, so depth comes from people, empty lines, and clues.
   const rating = check.rating;
-  if (level === "hard" && rating.clueCount < 6) return null;
+  const roomClues = minimized.people.reduce(
+    (sum, person) => sum + (person.clues || []).filter((clue) => clue.type === "in_room").length,
+    0
+  );
+  if (minimized.size !== 9) return null;
+  if (level === "hard") {
+    if (minimized.people.length !== 7) return null;
+    if (!minimized.generalClues.some((clue) => clue.type === "empty_rows_cols")) return null;
+    if (rating.relational + rating.counting < 2 && check.contradictions < 1) return null;
+    if (roomClues > 3) return null;
+    if (rating.clueCount < 8 || rating.clueCount > 24) return null;
+  }
   if (level === "expert") {
-    if (rating.relational < 1 && rating.counting < 1 && check.contradictions < 1) return null;
+    if (minimized.people.length !== 8) return null;
+    if (!minimized.generalClues.some((clue) => clue.type === "empty_rows_cols")) return null;
+    if (rating.relational < 2 && rating.counting < 2 && check.contradictions < 2) return null;
+    if (roomClues > 2) return null;
+    if (rating.clueCount < 10 || rating.clueCount > 26) return null;
   }
   if (level === "diabolical") {
-    if (rating.relational + rating.counting < 2 && check.contradictions < 2) return null;
-    if (rating.clueCount > 28) return null;
+    if (minimized.people.length !== 9) return null;
+    if (rating.relational + rating.counting < 3 && check.contradictions < 3) return null;
+    if (roomClues > 1) return null;
+    if (rating.clueCount < 10 || rating.clueCount > 28) return null;
   }
-  if (level === "expert" && rating.clueCount > 22) return null;
-  if (level === "hard" && rating.clueCount > 16) return null;
 
   minimized.meta = {
     score: rating.score,
@@ -718,13 +735,19 @@ async function main() {
     const need = LEVELS[level].count;
     let seed = 1000 + level.length * 97;
     let attempts = 0;
-    const maxAttempts = need * 80;
+    const maxAttempts = need * 120;
     console.log(`Generating ${need} ${level} puzzles...`);
     while (bank[level].length < need && attempts < maxAttempts) {
       attempts++;
       seed += 1;
       const title = TITLES[titleIdx % TITLES.length] + (titleIdx >= TITLES.length ? ` ${Math.floor(titleIdx / TITLES.length) + 1}` : "");
-      const puzzle = generateOne(level, seed, title);
+      let puzzle = null;
+      try {
+        puzzle = generateOne(level, seed, title);
+      } catch (err) {
+        console.error(`  ${level} seed ${seed} skipped: ${err.message}`);
+        continue;
+      }
       if (!puzzle) continue;
       const fp = fingerprint(puzzle);
       if (seen.has(fp)) continue;
@@ -737,7 +760,7 @@ async function main() {
       }
     }
     console.log(`Finished ${level}: ${bank[level].length} puzzles in ${attempts} attempts`);
-    if (bank[level].length < 30) {
+    if (bank[level].length < need) {
       throw new Error(`Only generated ${bank[level].length} ${level} puzzles`);
     }
   }
