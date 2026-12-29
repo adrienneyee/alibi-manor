@@ -18,13 +18,18 @@ for (const puzzle of PUZZLES) {
     (puzzle.difficulty === "hard" && empty && empty.rows === 2 && empty.cols === 2) ||
     (puzzle.difficulty === "expert" && empty && empty.rows === 1 && empty.cols === 1) ||
     (puzzle.difficulty === "diabolical" && !empty);
-  if (!result.ok || puzzle.size !== 9 || !peopleOk || !emptyOk) {
+  const victim = puzzle.people.find((person) => person.role === "victim");
+  const victimClue = [...puzzle.people.flatMap((person) => person.clues || []), ...(puzzle.generalClues || [])]
+    .some((clue) => clue.other === victim.id);
+  if (!result.ok || puzzle.size !== 9 || !peopleOk || !emptyOk || victimClue || victim.name !== "Victim") {
     failed++;
     console.error("FAIL", puzzle.id, {
       size: puzzle.size,
       people: puzzle.people.length,
       empty,
       result,
+      victimClue,
+      victimName: victim.name,
     });
   }
 }

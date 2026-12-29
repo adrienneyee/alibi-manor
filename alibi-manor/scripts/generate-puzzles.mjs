@@ -377,7 +377,7 @@ function trueCluesFor(puzzle, placement, person, rng, others) {
   clues.push({ type: roomCount === 1 ? "alone" : "not_alone" });
 
   for (const other of others) {
-    if (other.id === person.id) continue;
+    if (other.id === person.id || other.role === "victim") continue;
     const q = placement[other.id];
     const sameRoom = roomAt(puzzle, q.r, q.c) === room;
     clues.push({ type: sameRoom ? "same_room_as" : "not_same_room_as", other: other.id });
@@ -411,7 +411,7 @@ function generalTrueClues(puzzle, placement, rng) {
   });
   for (const p of puzzle.people) {
     const pos = placement[p.id];
-    if (counts[roomAt(puzzle, pos.r, pos.c)] === 1) {
+    if (p.role !== "victim" && counts[roomAt(puzzle, pos.r, pos.c)] === 1) {
       clues.push({ type: "nobody_with", other: p.id });
     }
   }

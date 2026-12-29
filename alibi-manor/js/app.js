@@ -82,12 +82,8 @@ function initials(name) {
   return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 }
 
-function victimOfPuzzle(puzzle) {
-  return puzzle.people.find((p) => p.role === "victim");
-}
-
 function pickerLabel(person) {
-  if (person.role === "victim") return `${person.name}<br/>Victim`;
+  if (person.role === "victim") return "Victim";
   return person.name.split(" ")[0];
 }
 
@@ -310,7 +306,7 @@ function autoMarks(puzzle, game) {
 function cluePanelHtml(puzzle, game) {
   const rows = puzzle.people.map((person) => {
     const clues = person.role === "victim"
-      ? [{ text: `No alibi. The murderer is the only other person in the room with the victim, ${person.name}.`, key: person.id + ":v" }]
+      ? [{ text: "No alibi. The murderer is the only other person in that room.", key: person.id + ":v" }]
       : (person.clues || []).map((clue, index) => ({
           text: formatClue(puzzle, { ...clue, subject: person.id }, person.name.split(" ")[0]),
           key: person.id + ":" + index,
@@ -319,7 +315,7 @@ function cluePanelHtml(puzzle, game) {
     return `<div class="clue-row ${game.selected === person.id ? "active" : ""} ${game.hint && game.hint.personId === person.id ? "hinted" : ""}" data-person="${person.id}" style="--accent:${accentFor(puzzle, person)}">
       <button class="clue-who" data-person="${person.id}">
         <span class="dot" style="background:${accentFor(puzzle, person)}">${person.role === "victim" ? "V" : initials(person.name)}</span>
-        <strong>${person.role === "victim" ? person.name : person.name.split(" ")[0]}</strong>
+        <strong>${person.role === "victim" ? "Victim" : person.name.split(" ")[0]}</strong>
       </button>
       <div class="clue-lines">
         ${clues.map((clue) => `<button class="clue-line ${game.struck[clue.key] ? "struck" : ""} ${game.hint && game.hint.clueKey === clue.key ? "hinted" : ""}" data-person="${person.id}" data-clue="${clue.key}">
@@ -334,10 +330,9 @@ function cluePanelHtml(puzzle, game) {
     "Nobody stands on a table, shelf, plant, or cupboard.",
     ...(puzzle.generalClues || []).map((clue) => formatClue(puzzle, clue)),
   ];
-  const victim = victimOfPuzzle(puzzle);
   return `<section class="clue-panel">
     <div class="clue-panel-head"><h2>Clues</h2><span>${game.hintsUsed || 0} hint${game.hintsUsed === 1 ? "" : "s"}</span></div>
-    <p class="victim-line">Victim: ${victim.name}, found alone with the murderer.</p>
+    <p class="victim-line">Victim</p>
     ${rows}
     <div class="clue-row house">
       <strong>House</strong>
@@ -384,7 +379,7 @@ function renderPlay(id) {
             </div>
             <div class="suspects">
               ${[...puzzle.people].sort((a, b) => (a.role === "victim" ? -1 : b.role === "victim" ? 1 : 0)).map((p) => `
-                <button class="suspect ${p.role === "victim" ? "victim" : ""} ${game.selected === p.id ? "active" : ""} ${game.placements[p.id] ? "placed" : ""}" data-person="${p.id}" style="--accent:${accentFor(puzzle, p)}" aria-label="${p.role === "victim" ? p.name + ", Victim" : p.name}">
+                <button class="suspect ${game.selected === p.id ? "active" : ""} ${game.placements[p.id] ? "placed" : ""}" data-person="${p.id}" style="--accent:${accentFor(puzzle, p)}" aria-label="${p.role === "victim" ? "Victim" : p.name}">
                   <span class="dot" style="background:${accentFor(puzzle, p)}">${p.role === "victim" ? "V" : initials(p.name)}</span>
                   <small>${pickerLabel(p)}</small>
                 </button>`).join("")}
@@ -913,14 +908,14 @@ function finishAccuse(puzzle, game, suspectId, redraw) {
     game.modal = `<div class="modal"><div class="modal-card reveal">
       <p>The east door is shut. The house goes quiet.</p>
       <div class="who">${person.name}</div>
-      <p>was the only person alone with the victim, ${victim.name}.</p>
+      <p>was the only person alone with the victim.</p>
       <p>Case closed in ${fmtTime(game.elapsed)}.</p>
       <button class="btn primary" data-home>Return to the cases</button>
     </div></div>`;
   } else {
     game.modal = `<div class="modal"><div class="modal-card">
       <h2>That accusation does not hold.</h2>
-      <p>${person.name} was not the one person alone with the victim, ${victim.name}. Look again at the rooms.</p>
+      <p>${person.name} was not the one person alone with the victim. Look again at the rooms.</p>
       <button class="btn" data-cancel>Return to the house</button>
     </div></div>`;
   }

@@ -1153,7 +1153,7 @@ export function forcedNext(puzzle, placement) {
 export function formatClue(puzzle, clue, subjectName) {
   const other = clue.other ? personById(puzzle, clue.other) : null;
   const otherName = other
-    ? (other.role === "victim" ? `the victim, ${other.name}` : other.name)
+    ? (other.role === "victim" ? "the victim" : other.name)
     : "someone";
   const room = clue.room != null ? roomName(puzzle, clue.room) : "";
   const obj = clue.object || "";
