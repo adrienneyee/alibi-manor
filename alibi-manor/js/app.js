@@ -282,9 +282,9 @@ function renderPlay(id) {
                 </button>`).join("")}
             </div>
             <div class="board-wrap" style="margin-top:8px">
-              <div class="board dense" style="--n:${puzzle.size}">${boardHtml(puzzle, game)}</div>
+              <div class="board dense" style="--n:${puzzle.size}">${boardHtml(puzzle, game)}${roomNameplatesHtml(puzzle)}</div>
             </div>
-            <div class="room-key">${puzzle.roomNames.map((name, i) => `<span><i style="background:${ROOM_TINTS[i % ROOM_TINTS.length]}"></i>${name}</span>`).join("")}</div>
+            <div class="room-key">${roomKeyHtml(puzzle)}</div>
             <div class="tools" style="margin-top:8px">
               <button class="tool ${game.mode === "place" ? "on" : ""}" data-mode="place">Place</button>
               <button class="tool ${game.mode === "x" ? "on" : ""}" data-mode="x">X mark</button>
@@ -318,6 +318,8 @@ function renderPlay(id) {
       </div>
       ${game.modal || ""}`;
     bindPlay(puzzle, game, draw);
+    layoutRoomLabels(puzzle);
+    requestAnimationFrame(() => layoutRoomLabels(puzzle));
   };
 
   stopTimer();
@@ -342,14 +344,11 @@ function boardHtml(puzzle, game) {
       if (r === n - 1 || roomAt(puzzle, r + 1, c) !== room) walls.push("wall-s");
       if (c === 0 || roomAt(puzzle, r, c - 1) !== room) walls.push("wall-w");
       if (c === n - 1 || roomAt(puzzle, r, c + 1) !== room) walls.push("wall-e");
-      const showLabel = (r === 0 || roomAt(puzzle, r - 1, c) !== room) && (c === 0 || roomAt(puzzle, r, c - 1) !== room);
       const obj = puzzle.objects[r][c];
       const who = occupantAt(game, r, c);
       const person = who ? puzzle.people.find((p) => p.id === who) : null;
-      const idx = person ? puzzle.people.indexOf(person) : 0;
       const pencils = game.pencils[r + "," + c] || [];
-      html += `<button class="cell ${walls.join(" ")}" data-r="${r}" data-c="${c}" style="background:${ROOM_TINTS[room % ROOM_TINTS.length]}">
-        ${showLabel ? `<span class="room-label">${puzzle.roomNames[room]}</span>` : ""}
+      html += `<button class="cell pat-${room % 6} ${walls.join(" ")}" data-r="${r}" data-c="${c}" data-room="${room}" style="background-color:${ROOM_TINTS[room % ROOM_TINTS.length]}">
         ${obj ? `<span class="furn">${FURN_SVG[obj]}</span>` : ""}
         ${puzzle.windows.filter((f) => f.r === r && f.c === c).map((f) => `<i class="feature ${f.dir}"></i>`).join("")}
         ${puzzle.doors.filter((f) => f.r === r && f.c === c).map((f) => `<i class="feature door ${f.dir}"></i>`).join("")}
@@ -360,6 +359,192 @@ function boardHtml(puzzle, game) {
     }
   }
   return html;
+}
+
+function roomKeyHtml(puzzle) {
+  return puzzle.roomNames.map((name, i) =>
+    `<span data-room-key="${i}"><i class="pat-${i % 6}" style="background-color:${ROOM_TINTS[i % ROOM_TINTS.length]}"></i><b class="room-key-abbr" hidden></b>${name}</span>`
+  ).join("");
+}
+
+function roomNameplatesHtml(puzzle) {
+  return `<div class="room-nameplates" aria-hidden="true">${puzzle.roomNames.map((name, i) =>
+    `<span class="room-nameplate" data-room="${i}">${name}</span>`
+  ).join("")}</div>`;
+}
+
+function largestRoomRect(puzzle, roomId) {
+  const n = puzzle.size;
+  const height = Array(n).fill(0);
+  let best = { r: 0, c: 0, w: 0, h: 1, area: 0 };
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      height[c] = puzzle.rooms[r][c] === roomId ? height[c] + 1 : 0;
+    }
+    const stack = [];
+    for (let c = 0; c <= n; c++) {
+      const h = c === n ? 0 : height[c];
+      let start = c;
+      while (stack.length && stack[stack.length - 1].h > h) {
+        const top = stack.pop();
+        const width = c - top.c;
+        const area = top.h * width;
+        const rectR = r - top.h + 1;
+        const better =
+          area > best.area ||
+          (area === best.area && width > best.w) ||
+          (area === best.area && width === best.w && rectR < best.r) ||
+          (area === best.area && width === best.w && rectR === best.r && top.c < best.c);
+        if (area > 0 && better) best = { r: rectR, c: top.c, w: width, h: top.h, area };
+        start = top.c;
+      }
+      if (!stack.length || stack[stack.length - 1].h < h) stack.push({ c: start, h });
+    }
+  }
+  return best;
+}
+
+function roomAbbreviation(name, used) {
+  const words = name.split(/\s+/).filter(Boolean);
+  const candidates = [];
+  if (words.length > 1) candidates.push(words.map((w) => w[0]).join("").toUpperCase());
+  const compact = name.replace(/\s+/g, "");
+  candidates.push(compact.slice(0, 3));
+  candidates.push(compact.slice(0, 4));
+  candidates.push(compact.slice(0, 2).toUpperCase());
+  for (const candidate of candidates) {
+    if (candidate && !used.has(candidate.toLowerCase())) return candidate;
+  }
+  let i = 2;
+  while (used.has((compact.slice(0, 3) + i).toLowerCase())) i++;
+  return compact.slice(0, 3) + i;
+}
+
+function textFits(el) {
+  if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) return false;
+  const board = el.closest(".board");
+  if (!board) return true;
+  const plate = el.getBoundingClientRect();
+  const box = board.getBoundingClientRect();
+  return plate.left >= box.left - 0.5 && plate.right <= box.right + 0.5 && plate.top >= box.top - 0.5 && plate.bottom <= box.bottom + 0.5;
+}
+
+function tryLabel(plate, text, mode, maxSize, minSize) {
+  plate.textContent = text;
+  plate.classList.toggle("wrap", mode === "wrap");
+  plate.classList.toggle("vert", mode === "vert");
+  for (let size = maxSize; size >= minSize; size -= 0.5) {
+    plate.style.fontSize = size + "px";
+    if (textFits(plate)) return true;
+  }
+  return false;
+}
+
+function layoutRoomLabels(puzzle) {
+  const board = app.querySelector(".board");
+  if (!board) return;
+  const platesLayer = board.querySelector(".room-nameplates");
+  if (!platesLayer) return;
+  const n = puzzle.size;
+  const boardW = board.clientWidth;
+  const boardH = board.clientHeight;
+  if (!boardW || !boardH) return;
+  const cellW = boardW / n;
+  const cellH = boardH / n;
+  const usedAbbr = new Set();
+  const abbrByRoom = new Map();
+
+  board.querySelectorAll(".cell.under-label, .cell.beside-label").forEach((cell) => {
+    cell.classList.remove("under-label", "beside-label");
+  });
+
+  puzzle.roomNames.forEach((name, roomId) => {
+    const plate = platesLayer.querySelector(`.room-nameplate[data-room="${roomId}"]`);
+    if (!plate) return;
+    const box = largestRoomRect(puzzle, roomId);
+    const inset = Math.max(2, Math.round(cellW * 0.06));
+    plate.classList.remove("wrap", "vert", "abbr");
+    plate.style.writingMode = "";
+    plate.style.left = `${(box.c / n) * 100}%`;
+    plate.style.top = `${(box.r / n) * 100}%`;
+
+    const maxSize = Math.max(11, Math.min(13.5, cellW * 0.3));
+    const minSize = 10;
+    let usedAbbrLabel = false;
+    let vertical = false;
+
+    const placeHorizontal = (lines) => {
+      const height = Math.min(box.h * cellH - inset * 2, Math.max(cellH * 0.38, lines * (maxSize + 3)));
+      plate.style.width = `${Math.max(12, box.w * cellW - inset * 2)}px`;
+      plate.style.height = `${Math.max(12, height)}px`;
+      plate.style.margin = `${inset}px`;
+      plate.style.right = "";
+      plate.style.bottom = "";
+    };
+
+    const placeVertical = () => {
+      vertical = true;
+      plate.style.width = `${Math.max(12, Math.min(cellW * 0.42, 18))}px`;
+      plate.style.height = `${Math.max(12, box.h * cellH - inset * 2)}px`;
+      plate.style.margin = `${inset}px`;
+    };
+
+    placeHorizontal(1);
+    let fitted = tryLabel(plate, name, "nowrap", maxSize, minSize);
+    if (!fitted && box.w === 1 && box.h > 1) {
+      placeVertical();
+      fitted = tryLabel(plate, name, "vert", maxSize, minSize);
+    }
+    if (!fitted) {
+      vertical = false;
+      placeHorizontal(2);
+      fitted = tryLabel(plate, name, "wrap", maxSize, minSize);
+    }
+    if (!fitted && box.h > box.w) {
+      placeVertical();
+      fitted = tryLabel(plate, name, "vert", maxSize, minSize);
+    }
+    if (!fitted) {
+      usedAbbrLabel = true;
+      vertical = false;
+      const abbr = roomAbbreviation(name, usedAbbr);
+      usedAbbr.add(abbr.toLowerCase());
+      abbrByRoom.set(roomId, abbr);
+      placeHorizontal(1);
+      plate.classList.add("abbr");
+      if (!tryLabel(plate, abbr, "nowrap", maxSize, minSize)) {
+        plate.style.fontSize = minSize + "px";
+        plate.textContent = abbr;
+      }
+    }
+
+    const mark = (r, c, cls) => {
+      const cell = board.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+      if (cell) cell.classList.add(cls);
+    };
+    if (vertical) {
+      for (let r = box.r; r < box.r + box.h; r++) mark(r, box.c, "beside-label");
+    } else {
+      const plateH = plate.offsetHeight + inset;
+      const rows = Math.max(1, Math.ceil(plateH / cellH));
+      for (let r = box.r; r < Math.min(box.r + rows, box.r + box.h); r++) {
+        for (let c = box.c; c < box.c + box.w; c++) {
+          if (puzzle.rooms[r][c] === roomId) mark(r, c, "under-label");
+        }
+      }
+    }
+
+    const key = app.querySelector(`[data-room-key="${roomId}"] .room-key-abbr`);
+    if (key) {
+      if (usedAbbrLabel) {
+        key.hidden = false;
+        key.textContent = abbrByRoom.get(roomId) + " = ";
+      } else {
+        key.hidden = true;
+        key.textContent = "";
+      }
+    }
+  });
 }
 
 function bindPlay(puzzle, game, redraw) {
@@ -589,4 +774,7 @@ function stopTimer() {
 }
 
 window.addEventListener("hashchange", route);
+window.addEventListener("resize", () => {
+  if (current) layoutRoomLabels(current.puzzle);
+});
 route();
