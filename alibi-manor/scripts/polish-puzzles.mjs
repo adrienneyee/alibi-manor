@@ -77,6 +77,7 @@ const body =
   JSON.stringify(polished) +
   ";\n" +
   "export const PUZZLES_BY_LEVEL = {\n" +
+  "  medium: PUZZLES.filter((p) => p.difficulty === 'medium'),\n" +
   "  hard: PUZZLES.filter((p) => p.difficulty === 'hard'),\n" +
   "  expert: PUZZLES.filter((p) => p.difficulty === 'expert'),\n" +
   "  diabolical: PUZZLES.filter((p) => p.difficulty === 'diabolical'),\n" +

@@ -14,7 +14,7 @@ Open `http://127.0.0.1:4173`.
 
 ## Puzzle bank
 
-`js/puzzles.js` holds 36 verified cases at each of Hard, Expert, and Diabolical. Every case is a 9×9 house with one solution that a deduction solver can reach. Hard seats 7 people, Expert 8, and Diabolical 9.
+`js/puzzles.js` holds 36 verified cases at each of Medium, Hard, Expert, and Diabolical. Every case is a 9×9 house with one solution that a deduction solver can reach. Medium seats 6 people and leans on room and furniture clues. Hard seats 7 people, Expert 8, and Diabolical 9.
 
 Regenerate with:
 

@@ -1,5 +1,6 @@
 import {
   clueHolds,
+  forcedNext,
   formatClue,
   isOccupiable,
   murdererFromPlacement,
@@ -86,6 +87,7 @@ function renderHome() {
   current = null;
   const data = progress();
   const levels = [
+    ["medium", "Medium", "9×9 · 6 people · direct room and furniture clues"],
     ["hard", "Hard", "9×9 · 7 people · two empty rows and columns"],
     ["expert", "Expert", "9×9 · 8 people · one empty row and column"],
     ["diabolical", "Diabolical", "9×9 · 9 people · sparse clues, deeper deduction"],
@@ -198,10 +200,11 @@ function renderHowto(section) {
         <p>When every person is placed, accuse the murderer: the one person who was alone in a room with the victim.</p>
         <h2>Controls</h2>
         <ul>
-          <li>Tap a person, then tap a square to place them. Tap the same square again to lift them.</li>
-          <li>Use X marks or pencil marks for squares you have ruled out or are still weighing.</li>
-          <li>Auto-cross can mark the rest of a row and column after a placement.</li>
-          <li>Undo, erase, check, and reveal sit on the tool bar. Progress stays in this browser.</li>
+          <li>Every clue stays on screen. Tap a clue row to select that person, then tap a square.</li>
+          <li>Tap a placed person to select them. Tap their square again to lift them, or tap another square to move them.</li>
+          <li>Use X marks or pencil marks for squares you have ruled out or are still weighing. Tick a clue when you have used it.</li>
+          <li>Auto-cross marks follow the people on the board. Moving or lifting someone clears those marks. Undo reverses the last placement.</li>
+          <li>Hint shows one forced next square, or the clue to look at. Restart clears the case after you confirm.</li>
         </ul>
       </article>
     </div>`;
@@ -217,6 +220,9 @@ function emptyGame(puzzle) {
     placements: {},
     xmarks: {},
     pencils: {},
+    struck: {},
+    hintsUsed: 0,
+    hint: null,
     elapsed: 0,
     undo: [],
     message: "",
@@ -232,6 +238,7 @@ function snapshot(game) {
     placements: JSON.parse(JSON.stringify(game.placements)),
     xmarks: JSON.parse(JSON.stringify(game.xmarks)),
     pencils: JSON.parse(JSON.stringify(game.pencils)),
+    struck: JSON.parse(JSON.stringify(game.struck || {})),
   };
 }
 
@@ -243,6 +250,8 @@ function persistGame(puzzle, game) {
     placements: game.placements,
     xmarks: game.xmarks,
     pencils: game.pencils,
+    struck: game.struck || {},
+    hintsUsed: game.hintsUsed || 0,
     elapsed: game.elapsed,
     accused: game.accused,
     revealed: game.revealed,
@@ -253,8 +262,19 @@ function persistGame(puzzle, game) {
 function loadGame(puzzle) {
   const saved = progress().games[puzzle.id];
   const game = emptyGame(puzzle);
-  if (saved) Object.assign(game, saved, { undo: [], message: "", messageKind: "", modal: "" });
+  if (saved) Object.assign(game, saved, { undo: [], message: "", messageKind: "", modal: "", hint: null });
+  game.struck = game.struck || {};
+  game.hintsUsed = game.hintsUsed || 0;
+  stripStoredAutoMarks(puzzle, game);
   return game;
+}
+
+function stripStoredAutoMarks(puzzle, game) {
+  if (!progress().settings.autoCross) return;
+  const auto = autoMarks(puzzle, game);
+  for (const key of Object.keys(game.xmarks || {})) {
+    if (auto[key]) delete game.xmarks[key];
+  }
 }
 
 function occupantAt(game, r, c) {
@@ -266,12 +286,56 @@ function pushUndo(game) {
   if (game.undo.length > 80) game.undo.shift();
 }
 
-function autoCross(puzzle, game, r, c) {
-  if (!progress().settings.autoCross) return;
-  for (let i = 0; i < puzzle.size; i++) {
-    if (i !== c && !occupantAt(game, r, i)) game.xmarks[r + "," + i] = true;
-    if (i !== r && !occupantAt(game, i, c)) game.xmarks[i + "," + c] = true;
+function autoMarks(puzzle, game) {
+  const marks = {};
+  if (!progress().settings.autoCross) return marks;
+  for (const pos of Object.values(game.placements)) {
+    for (let i = 0; i < puzzle.size; i++) {
+      if (i !== pos.c && !occupantAt(game, pos.r, i)) marks[pos.r + "," + i] = true;
+      if (i !== pos.r && !occupantAt(game, i, pos.c)) marks[i + "," + pos.c] = true;
+    }
   }
+  return marks;
+}
+
+function cluePanelHtml(puzzle, game) {
+  const rows = puzzle.people.map((person) => {
+    const clues = person.role === "victim"
+      ? [{ text: "No alibi. The murderer is the only other person in that room.", key: person.id + ":v" }]
+      : (person.clues || []).map((clue, index) => ({
+          text: formatClue(puzzle, { ...clue, subject: person.id }, person.name.split(" ")[0]),
+          key: person.id + ":" + index,
+        }));
+    if (!clues.length) clues.push({ text: "No personal note. Use the house and the other alibis.", key: person.id + ":none" });
+    return `<div class="clue-row ${game.selected === person.id ? "active" : ""} ${game.hint && game.hint.personId === person.id ? "hinted" : ""}" data-person="${person.id}" style="--accent:${accentFor(puzzle, person)}">
+      <button class="clue-who" data-person="${person.id}">
+        <span class="dot" style="background:${accentFor(puzzle, person)}">${person.role === "victim" ? "V" : initials(person.name)}</span>
+        <strong>${person.role === "victim" ? "Victim" : person.name.split(" ")[0]}</strong>
+      </button>
+      <div class="clue-lines">
+        ${clues.map((clue) => `<button class="clue-line ${game.struck[clue.key] ? "struck" : ""} ${game.hint && game.hint.clueKey === clue.key ? "hinted" : ""}" data-person="${person.id}" data-clue="${clue.key}">
+          <span>${clue.text}</span>
+          <i data-strike="${clue.key}" aria-label="Mark clue used">${game.struck[clue.key] ? "✓" : "○"}</i>
+        </button>`).join("")}
+      </div>
+    </div>`;
+  }).join("");
+  const notes = [
+    "No two people share a row or a column.",
+    "Nobody stands on a table, shelf, plant, or cupboard.",
+    ...(puzzle.generalClues || []).map((clue) => formatClue(puzzle, clue)),
+  ];
+  return `<section class="clue-panel">
+    <div class="clue-panel-head"><h2>Clues</h2><span>${game.hintsUsed || 0} hint${game.hintsUsed === 1 ? "" : "s"}</span></div>
+    ${rows}
+    <div class="clue-row house">
+      <strong>House</strong>
+      <div class="clue-lines">${notes.map((text, index) => {
+        const key = "house:" + index;
+        return `<button class="clue-line ${game.struck[key] ? "struck" : ""}" data-clue="${key}"><span>${text}</span><i data-strike="${key}">${game.struck[key] ? "✓" : "○"}</i></button>`;
+      }).join("")}</div>
+    </div>
+  </section>`;
 }
 
 function renderPlay(id) {
@@ -288,7 +352,6 @@ function renderPlay(id) {
     game.elapsed = Date.now() - started;
     persistGame(puzzle, game);
     const data = progress();
-    const selected = puzzle.people.find((p) => p.id === game.selected);
     const allPlaced = puzzle.people.every((p) => game.placements[p.id]);
     app.innerHTML = `
       <div class="shell play">
@@ -301,7 +364,7 @@ function renderPlay(id) {
           </div>
         </header>
         <div class="play-layout">
-          <div>
+          <div class="play-main">
             <div class="play-head">
               <div>
                 <h1>${puzzle.title}</h1>
@@ -309,7 +372,7 @@ function renderPlay(id) {
               </div>
             </div>
             <div class="suspects">
-              ${puzzle.people.map((p, i) => `
+              ${puzzle.people.map((p) => `
                 <button class="suspect ${game.selected === p.id ? "active" : ""} ${game.placements[p.id] ? "placed" : ""}" data-person="${p.id}" style="--accent:${accentFor(puzzle, p)}">
                   <span class="dot" style="background:${accentFor(puzzle, p)}">${p.role === "victim" ? "V" : initials(p.name)}</span>
                   <small>${p.role === "victim" ? "Victim" : p.name.split(" ")[0]}</small>
@@ -319,6 +382,11 @@ function renderPlay(id) {
               <div class="board dense" style="--n:${puzzle.size}">${boardHtml(puzzle, game)}${roomNameplatesHtml(puzzle)}</div>
             </div>
             <div class="room-key">${roomKeyHtml(puzzle)}</div>
+          </div>
+          <div class="play-side">
+            ${cluePanelHtml(puzzle, game)}
+          </div>
+          <div class="play-tools">
             <div class="tools" style="margin-top:8px">
               <button class="tool ${game.mode === "place" ? "on" : ""}" data-mode="place">Place</button>
               <button class="tool ${game.mode === "x" ? "on" : ""}" data-mode="x">X mark</button>
@@ -326,27 +394,13 @@ function renderPlay(id) {
               <button class="tool ${data.settings.autoCross ? "on" : ""}" data-autox>Auto X</button>
               <button class="tool" data-undo>Undo</button>
               <button class="tool ${game.mode === "erase" ? "on" : ""}" data-erase>Erase</button>
+              <button class="tool" data-hint>Hint</button>
               <button class="tool" data-check>Check</button>
               <button class="tool" data-reveal>Reveal</button>
+              <button class="tool" data-restart>Restart</button>
             </div>
-            <p class="status ${game.messageKind}">${game.message || "Select a person, then tap a square."}</p>
+            <p class="status ${game.messageKind}">${game.message || "Tap a clue to select that person, then tap a square."}</p>
             ${allPlaced ? `<button class="btn wax" data-accuse style="width:100%;margin-top:6px">Accuse the murderer</button>` : ""}
-          </div>
-          <div class="play-side">
-            <section class="clue-card" style="--accent:${accentFor(puzzle, selected)}">
-              <h2>${selected.role === "victim" ? selected.name + ", the victim" : selected.name}</h2>
-              ${selected.role === "victim"
-                ? "<p>No alibi was recorded. Place the victim by deduction. The murderer is the only other person in that room.</p>"
-                : `<ul>${(selected.clues || []).map((clue) => `<li>${formatClue(puzzle, { ...clue, subject: selected.id }, selected.name.split(" ")[0])}</li>`).join("") || "<li>No personal note survived. Use the house and the other alibis.</li>"}</ul>`}
-            </section>
-            <section class="general-card">
-              <h2>House notes</h2>
-              <ul>
-                <li>No two people share a row or a column.</li>
-                <li>Nobody stands on a table, shelf, plant, or cupboard.</li>
-                ${(puzzle.generalClues || []).map((clue) => `<li>${formatClue(puzzle, clue)}</li>`).join("")}
-              </ul>
-            </section>
           </div>
         </div>
       </div>
@@ -369,6 +423,7 @@ function renderPlay(id) {
 
 function boardHtml(puzzle, game) {
   const n = puzzle.size;
+  const auto = autoMarks(puzzle, game);
   let html = "";
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
@@ -382,11 +437,12 @@ function boardHtml(puzzle, game) {
       const who = occupantAt(game, r, c);
       const person = who ? puzzle.people.find((p) => p.id === who) : null;
       const pencils = game.pencils[r + "," + c] || [];
-      html += `<button class="cell pat-${room % 6} ${walls.join(" ")}" data-r="${r}" data-c="${c}" data-room="${room}" style="background-color:${ROOM_TINTS[room % ROOM_TINTS.length]}">
+      const hinted = game.hint && game.hint.cell && game.hint.cell.r === r && game.hint.cell.c === c;
+      html += `<button class="cell pat-${room % 6} ${walls.join(" ")} ${hinted ? "hint-cell" : ""}" data-r="${r}" data-c="${c}" data-room="${room}" style="background-color:${ROOM_TINTS[room % ROOM_TINTS.length]}">
         ${obj ? `<span class="furn">${FURN_SVG[obj]}</span>` : ""}
         ${puzzle.windows.filter((f) => f.r === r && f.c === c).map((f) => `<i class="feature ${f.dir}"></i>`).join("")}
         ${puzzle.doors.filter((f) => f.r === r && f.c === c).map((f) => `<i class="feature door ${f.dir}"></i>`).join("")}
-        ${!who && game.xmarks[r + "," + c] ? `<span class="xmark">×</span>` : ""}
+        ${!who && (game.xmarks[r + "," + c] || auto[r + "," + c]) ? `<span class="xmark ${!game.xmarks[r + "," + c] ? "auto" : ""}">×</span>` : ""}
         ${!who && pencils.length ? `<span class="pencils">${pencils.map((id) => `<i>${id === "victim" ? "V" : initials(puzzle.people.find((p) => p.id === id).name)}</i>`).join("")}</span>` : ""}
         ${person ? `<span class="token ${person.role === "victim" ? "role-victim" : "role-suspect"}" style="background:${accentFor(puzzle, person)}">${person.role === "victim" ? "V" : initials(person.name)}</span>` : ""}
       </button>`;
@@ -583,9 +639,20 @@ function layoutRoomLabels(puzzle) {
 
 function bindPlay(puzzle, game, redraw) {
   app.querySelectorAll("[data-person]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (event) => {
+      if (event.target.closest("[data-strike]")) return;
       game.selected = btn.dataset.person;
       if (game.mode === "erase") game.mode = "place";
+      redraw();
+    });
+  });
+  app.querySelectorAll("[data-strike]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const key = btn.dataset.strike;
+      game.struck = game.struck || {};
+      if (game.struck[key]) delete game.struck[key];
+      else game.struck[key] = true;
       redraw();
     });
   });
@@ -607,6 +674,8 @@ function bindPlay(puzzle, game, redraw) {
       game.placements = snap.placements;
       game.xmarks = snap.xmarks;
       game.pencils = snap.pencils;
+      game.struck = snap.struck || {};
+      game.hint = null;
     }
     redraw();
   });
@@ -614,6 +683,50 @@ function bindPlay(puzzle, game, redraw) {
     game.mode = "erase";
     game.message = "Tap a square to clear it.";
     game.messageKind = "";
+    redraw();
+  });
+  app.querySelector("[data-hint]")?.addEventListener("click", () => {
+    const hint = forcedNext(puzzle, game.placements);
+    game.hintsUsed = (game.hintsUsed || 0) + 1;
+    if (!hint) {
+      game.hint = null;
+      game.message = "Everyone who can be placed from here is already seated.";
+      game.messageKind = "";
+    } else if (hint.contradiction) {
+      game.hint = null;
+      game.message = "The current seats contradict a clue. Undo or move someone.";
+      game.messageKind = "bad";
+    } else if (hint.lookOnly) {
+      const person = puzzle.people.find((p) => p.id === hint.personId);
+      game.selected = hint.personId;
+      game.hint = { personId: hint.personId, clueKey: hint.personId + ":" + hint.clueIndex };
+      game.message = `Look at ${person.name.split(" ")[0]}'s clue.`;
+      game.messageKind = "";
+    } else {
+      const person = puzzle.people.find((p) => p.id === hint.personId);
+      game.selected = hint.personId;
+      game.mode = "place";
+      game.hint = hint;
+      game.message = `${person.name.split(" ")[0]} can only stand on the highlighted square.`;
+      game.messageKind = "good";
+    }
+    redraw();
+  });
+  app.querySelector("[data-restart]")?.addEventListener("click", () => {
+    game.modal = `<div class="modal"><div class="modal-card">
+      <h2>Restart this case?</h2>
+      <p>This clears every placement, X mark, pencil mark, and ticked clue.</p>
+      <div class="nav-actions">
+        <button class="btn" data-cancel>Keep working</button>
+        <button class="btn wax" data-confirm-restart>Restart</button>
+      </div>
+    </div></div>`;
+    redraw();
+  });
+  app.querySelector("[data-confirm-restart]")?.addEventListener("click", () => {
+    const hintsUsed = game.hintsUsed || 0;
+    const fresh = emptyGame(puzzle);
+    Object.assign(game, fresh, { hintsUsed, elapsed: game.elapsed });
     redraw();
   });
   app.querySelector("[data-check]")?.addEventListener("click", () => {
@@ -685,15 +798,16 @@ function onCell(puzzle, game, r, c) {
     game.pencils[key] = [...list];
     return;
   }
+  const sitting = occupantAt(game, r, c);
+  if (sitting && sitting !== game.selected) {
+    game.selected = sitting;
+    game.message = "";
+    game.messageKind = "";
+    return;
+  }
   if (!game.selected) return;
   if (!isOccupiable(puzzle, r, c)) {
     game.message = "Nobody can stand there.";
-    game.messageKind = "bad";
-    return;
-  }
-  const sitting = occupantAt(game, r, c);
-  if (sitting && sitting !== game.selected) {
-    game.message = "That square is already taken.";
     game.messageKind = "bad";
     return;
   }
@@ -714,7 +828,7 @@ function onCell(puzzle, game, r, c) {
   game.placements[game.selected] = { r, c };
   delete game.xmarks[key];
   delete game.pencils[key];
-  autoCross(puzzle, game, r, c);
+  game.hint = null;
   game.message = "";
   game.messageKind = "";
 }

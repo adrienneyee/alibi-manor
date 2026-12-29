@@ -117,6 +117,7 @@ const TITLES = [
 
 const LEVELS = {
   // Every case is 9×9. Difficulty comes from household size, empty lines, and clue depth.
+  medium: { size: 9, suspects: 5, rooms: [6, 8], count: 36 },
   hard: { size: 9, suspects: 6, rooms: [7, 8], count: 36 },
   expert: { size: 9, suspects: 7, rooms: [8, 9], count: 36 },
   diabolical: { size: 9, suspects: 8, rooms: [8, 10], count: 36 },
@@ -482,7 +483,12 @@ function minimizeClues(puzzle, personal, general, rng, level) {
   const dropPass = (needDeduction) => {
     let droppedAny = false;
     let personalOrder = shuffle(currentPersonal, rng);
-    if (level !== "hard") {
+    if (level === "medium") {
+      personalOrder.sort((a, b) => {
+        const score = (clue) => (clue.type === "in_room" || clue.type === "on_object" || clue.type === "beside_object" ? 2 : 0);
+        return score(a.clue) - score(b.clue);
+      });
+    } else if (level !== "hard") {
       personalOrder.sort((a, b) => {
         const score = (clue) => (clue.type === "in_room" ? 0 : clue.type.startsWith("not_") ? 2 : 1);
         return score(a.clue) - score(b.clue);
@@ -642,6 +648,7 @@ export function generateOne(level, seed, title) {
     };
     const preferred = raw
       .filter((c) => {
+        if (level === "medium" && ["north_of", "south_of", "east_of", "west_of", "directly_north_of", "directly_south_of", "directly_east_of", "directly_west_of", "same_room_as", "not_same_room_as", "beside_person"].includes(c.type)) return rng() < 0.25;
         if (c.type === "not_in_room") return rng() < 0.2;
         if (c.type === "not_on_object") return rng() < 0.15;
         if (c.type === "not_beside_person") return rng() < 0.2;
@@ -649,12 +656,13 @@ export function generateOne(level, seed, title) {
         return true;
       })
       .sort((a, b) => rank(a) - rank(b));
-    const take = preferred.slice(0, level === "diabolical" ? 7 : 8);
+    const take = preferred.slice(0, level === "medium" ? 10 : level === "diabolical" ? 7 : 8);
     for (const clue of take) personal.push({ subject: person.id, clue });
   }
   const general = generalTrueClues(puzzle, placement, rng)
     .filter((clue) => {
       if (clue.type === "empty_rows_cols") return true;
+      if (level === "medium") return clue.type === "room_count_eq" && rng() < 0.45;
       if (level === "hard") return (clue.type === "room_count_eq" || clue.type === "nobody_with") && rng() < 0.55;
       if (clue.type === "room_count_at_most") return rng() < 0.3;
       return rng() < 0.7;
@@ -686,6 +694,17 @@ export function generateOne(level, seed, title) {
     0
   );
   if (minimized.size !== 9) return null;
+  if (level === "medium") {
+    if (minimized.people.length !== 6) return null;
+    if (!minimized.generalClues.some((clue) => clue.type === "empty_rows_cols")) return null;
+    const furnitureClues = minimized.people.reduce(
+      (sum, person) => sum + (person.clues || []).filter((clue) => clue.type === "on_object" || clue.type === "beside_object").length,
+      0
+    );
+    if (roomClues < 3 && furnitureClues < 3) return null;
+    if (rating.relational > 4) return null;
+    if (rating.clueCount < 10) return null;
+  }
   if (level === "hard") {
     if (minimized.people.length !== 7) return null;
     if (!minimized.generalClues.some((clue) => clue.type === "empty_rows_cols")) return null;

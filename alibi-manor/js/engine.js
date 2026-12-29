@@ -1116,6 +1116,40 @@ export function verifyPuzzle(puzzle) {
   };
 }
 
+export function forcedNext(puzzle, placement) {
+  const cands = initialCandidates(puzzle);
+  const stats = { techniques: new Set(), contradictions: 0, steps: 0 };
+  for (const person of puzzle.people) {
+    const pos = placement[person.id];
+    if (!pos) continue;
+    if (!cands[person.id].some((cell) => cell.r === pos.r && cell.c === pos.c)) {
+      return { contradiction: true };
+    }
+    if (!filterCandsForPlacement(puzzle, cands, person.id, pos)) return { contradiction: true };
+  }
+  if (!propagate(puzzle, cands, stats)) return { contradiction: true };
+
+  for (const person of puzzle.people) {
+    if (placement[person.id]) continue;
+    if (cands[person.id] && cands[person.id].length === 1) {
+      return { personId: person.id, cell: { ...cands[person.id][0] } };
+    }
+  }
+
+  let best = null;
+  for (const person of puzzle.people) {
+    if (placement[person.id] || !cands[person.id]) continue;
+    if (!best || cands[person.id].length < best.count) {
+      best = { personId: person.id, count: cands[person.id].length };
+    }
+  }
+  if (!best) return null;
+  const clueIndex = (personById(puzzle, best.personId).clues || []).findIndex((clue) =>
+    ["in_room", "on_object", "beside_object", "beside_window", "beside_door", "alone"].includes(clue.type)
+  );
+  return { personId: best.personId, clueIndex: clueIndex < 0 ? 0 : clueIndex, lookOnly: true };
+}
+
 export function formatClue(puzzle, clue, subjectName) {
   const other = clue.other ? personById(puzzle, clue.other) : null;
   const otherName = other ? other.name : "someone";
