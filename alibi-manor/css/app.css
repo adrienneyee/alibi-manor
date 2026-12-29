@@ -337,6 +337,18 @@ button {
   text-overflow: ellipsis;
 }
 
+.suspect.victim {
+  min-width: 92px;
+}
+
+.suspect.victim small {
+  max-width: 88px;
+  white-space: normal;
+  line-height: 1.15;
+  text-align: center;
+  overflow: visible;
+}
+
 .suspect.active {
   border-color: var(--accent, var(--brass));
   background: #355066;
@@ -856,6 +868,13 @@ button {
   color: #5c5348;
 }
 
+.victim-line {
+  margin: 0 0 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
 .clue-row {
   display: grid;
   grid-template-columns: 72px 1fr;
@@ -895,6 +914,7 @@ button {
 
 .clue-who strong {
   font-size: 0.78rem;
+  line-height: 1.15;
 }
 
 .clue-lines {
