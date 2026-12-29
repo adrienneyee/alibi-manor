@@ -63,7 +63,7 @@ function puzzleById(id) {
 function route() {
   const hash = location.hash.replace(/^#/, "") || "/";
   const parts = hash.split("/").filter(Boolean);
-  if (parts[0] === "howto") return renderHowto();
+  if (parts[0] === "howto") return renderHowto(parts[1]);
   if (parts[0] === "play" && parts[1]) return renderPlay(parts[1]);
   return renderHome();
 }
@@ -124,7 +124,42 @@ function renderHome() {
   });
 }
 
-function renderHowto() {
+function objectLegendHtml() {
+  const items = [
+    ["chair", "Chair", "A person can sit here."],
+    ["couch", "Couch", "A person can sit here."],
+    ["bed", "Bed", "A person can sit here."],
+    ["carpet", "Carpet", "A person can stand here."],
+    ["table", "Table", "A person cannot stand here."],
+    ["shelf", "Shelf", "A person cannot stand here."],
+    ["plant", "Plant", "A person cannot stand here."],
+    ["cupboard", "Cupboard", "A person cannot stand here."],
+  ];
+  const furniture = items.map(([id, name, rule]) => `
+    <div class="object-card">
+      <span class="object-icon" aria-hidden="true">${FURN_SVG[id]}</span>
+      <strong>${name}</strong>
+      <small>${rule}</small>
+    </div>`).join("");
+  return `
+    <h2 id="objects">Objects</h2>
+    <p>These are the icons drawn on the floor plan. Windows and doors sit on the walls, not in a square.</p>
+    <div class="object-legend">
+      ${furniture}
+      <div class="object-card">
+        <span class="object-icon wall-icon" aria-hidden="true"><i class="feature N"></i></span>
+        <strong>Window</strong>
+        <small>Pale bar on a wall. A person beside it stands on that square.</small>
+      </div>
+      <div class="object-card">
+        <span class="object-icon wall-icon" aria-hidden="true"><i class="feature door N"></i></span>
+        <strong>Door</strong>
+        <small>Brass bar on a wall. A person beside it stands on that square.</small>
+      </div>
+    </div>`;
+}
+
+function renderHowto(section) {
   stopTimer();
   current = null;
   app.innerHTML = `
@@ -144,6 +179,7 @@ function renderHowto() {
           <li>Windows and doors sit on walls. A person beside one occupies that square.</li>
           <li>Beside means orthogonally adjacent and in the same room.</li>
         </ul>
+        ${objectLegendHtml()}
         <h2>The household</h2>
         <ul>
           <li>Each suspect and the victim occupy one square.</li>
@@ -167,14 +203,11 @@ function renderHowto() {
           <li>Auto-cross can mark the rest of a row and column after a placement.</li>
           <li>Undo, erase, check, and reveal sit on the tool bar. Progress stays in this browser.</li>
         </ul>
-        <div class="legend">
-          <div>Chair, couch, bed, carpet: occupiable</div>
-          <div>Table, shelf, plant, cupboard: blocked</div>
-          <div>Pale bar on a wall: window</div>
-          <div>Brass bar on a wall: door</div>
-        </div>
       </article>
     </div>`;
+  if (section === "objects") {
+    document.getElementById("objects")?.scrollIntoView({ block: "start" });
+  }
 }
 
 function emptyGame(puzzle) {
@@ -264,6 +297,7 @@ function renderPlay(id) {
           <div class="nav-actions">
             <span class="timer" id="timer">${fmtTime(game.elapsed)}</span>
             <a class="btn ghost" href="#/howto">Rules</a>
+            <a class="btn ghost" href="#/howto/objects">Legend</a>
           </div>
         </header>
         <div class="play-layout">
