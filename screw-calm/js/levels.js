@@ -1,25 +1,29 @@
 export const PIN_COLORS = {
-  coral: { fill: "#e9897e", rim: "#c96a62", ink: "#7a3b38" },
-  honey: { fill: "#e8b86d", rim: "#c49245", ink: "#7a5a22" },
-  sage: { fill: "#7eae8a", rim: "#5d8c6a", ink: "#2f5340" },
-  sky: { fill: "#7ba7c9", rim: "#5b86a8", ink: "#2d4d66" },
-  plum: { fill: "#b48bb8", rim: "#916894", ink: "#5a3a5c" },
-  peach: { fill: "#e8a07a", rim: "#c47d58", ink: "#7a4630" },
+  coral: { fill: "#ff2d3a", rim: "#c41222", ink: "#6d0812" },
+  peach: { fill: "#ff8a12", rim: "#d46500", ink: "#7a3200" },
+  honey: { fill: "#ffd400", rim: "#d4a800", ink: "#6d5200" },
+  sage: { fill: "#3edc2a", rim: "#1ea012", ink: "#0d5c08" },
+  sky: { fill: "#22d3ee", rim: "#0891b2", ink: "#064e5c" },
+  royal: { fill: "#2f6bff", rim: "#1a3fc4", ink: "#0c1c6e" },
+  plum: { fill: "#b44dff", rim: "#7d22d4", ink: "#3d0d6e" },
+  pink: { fill: "#ff4fbf", rim: "#d41a8e", ink: "#6e0a48" },
+  brown: { fill: "#c46a2d", rim: "#8a4318", ink: "#4a220c" },
+  white: { fill: "#f4f7fb", rim: "#b7c2d0", ink: "#4a5564" },
 };
 
 const TOY = {
-  cream: "#f7ead8",
-  butter: "#f3d7a1",
-  blush: "#f3c4bc",
-  mint: "#cfe3d2",
-  sky: "#c9dcea",
-  lilac: "#e0d0e4",
-  peach: "#f0cbb6",
-  wood: "#e2c09a",
-  cocoa: "#c9a07a",
-  rose: "#e8b3b0",
-  foam: "#f4efe6",
-  leaf: "#9ec9a4",
+  cream: "#ffe566",
+  butter: "#ffbf3c",
+  blush: "#ff7eb6",
+  mint: "#3ee0a0",
+  sky: "#4ec4ff",
+  lilac: "#c084ff",
+  peach: "#ff9a3c",
+  wood: "#ffb14a",
+  cocoa: "#f08a3a",
+  rose: "#ff5d7a",
+  foam: "#fffdf8",
+  leaf: "#3edc6a",
 };
 
 function part(id, kind, pos, size, color, screws) {
@@ -48,7 +52,7 @@ function boxScrews(size, faces) {
 }
 
 function level(id, name, blurb, boxes, colors, parts) {
-  return { id, name, blurb, boxes, tray: 6, colors, parts };
+  return { id, name, blurb, boxes: 2, tray: 5, colors, parts };
 }
 
 export const LEVELS = [
@@ -803,7 +807,129 @@ function padLevel(levelData) {
   return levelData;
 }
 
-for (const item of LEVELS) padLevel(item);
+function introduceAccentColors(levelData) {
+  if (levelData.id < 4) return;
+  const screws = levelData.parts.flatMap((part) => part.screws);
+  const swap = (from, to) => {
+    const hits = screws.filter((pin) => pin.color === from);
+    if (hits.length < 3) return;
+    const take = hits.length >= 6 ? 3 : hits.length;
+    hits.slice(0, take).forEach((pin) => {
+      pin.color = to;
+    });
+    if (!levelData.colors.includes(to)) levelData.colors.push(to);
+    if (!screws.some((pin) => pin.color === from)) {
+      levelData.colors = levelData.colors.filter((color) => color !== from);
+    }
+  };
+  if (levelData.id % 2 === 0) swap("sky", "royal");
+  else swap("plum", "pink");
+  if (levelData.id >= 20 && levelData.id % 2 === 0) swap("plum", "pink");
+}
+
+function targetScrews(id) {
+  if (id <= 3) return 18;
+  if (id <= 6) return 27;
+  if (id <= 10) return 39;
+  if (id <= 14) return 54;
+  if (id <= 18) return 72;
+  if (id <= 22) return 90;
+  if (id <= 26) return 108;
+  if (id <= 30) return 126;
+  if (id <= 33) return 144;
+  return 156;
+}
+
+function faceSlots(part) {
+  const [w, h, d] = part.size;
+  const slots = [];
+  const pushGrid = (countU, countV, place) => {
+    for (let iu = 0; iu < countU; iu++) {
+      for (let iv = 0; iv < countV; iv++) {
+        const u = countU === 1 ? 0 : -0.32 + (0.64 * iu) / (countU - 1);
+        const v = countV === 1 ? 0 : -0.32 + (0.64 * iv) / (countV - 1);
+        slots.push(place(u, v));
+      }
+    }
+  };
+  if (part.kind === "box") {
+    const nu = w > 0.7 ? 3 : 2;
+    const nv = h > 0.7 ? 3 : 2;
+    pushGrid(nu, nv, (u, v) => sc(u * w, v * h, d / 2, 0, 0, 1, "coral"));
+    pushGrid(nu, nv, (u, v) => sc(u * w, v * h, -d / 2, 0, 0, -1, "coral"));
+    pushGrid(2, nv, (u, v) => sc(w / 2, v * h, u * d, 1, 0, 0, "coral"));
+    pushGrid(2, nv, (u, v) => sc(-w / 2, v * h, u * d, -1, 0, 0, "coral"));
+    pushGrid(nu, 2, (u, v) => sc(u * w, h / 2, v * d, 0, 1, 0, "coral"));
+    pushGrid(nu, 2, (u, v) => sc(u * w, -h / 2, v * d, 0, -1, 0, "coral"));
+  } else {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      slots.push(sc(Math.cos(a) * w * 0.92, (i % 2 ? 0.18 : -0.12) * h, Math.sin(a) * d * 0.92, Math.cos(a), 0.1, Math.sin(a), "coral"));
+    }
+    slots.push(sc(0, h * 0.95, 0, 0, 1, 0, "coral"));
+    slots.push(sc(0, -h * 0.95, 0, 0, -1, 0, "coral"));
+  }
+  return slots;
+}
+
+function densifyLevel(levelData) {
+  const want = targetScrews(levelData.id);
+  const palette = levelData.colors.slice();
+  if (levelData.id >= 12 && !palette.includes("brown")) palette.push("brown");
+  if (levelData.id >= 16 && !palette.includes("white")) palette.push("white");
+  levelData.colors = palette;
+  let n = screwList(levelData).length;
+  let colorIndex = 0;
+  let guard = 0;
+  while (n < want && guard < 2500) {
+    const host = levelData.parts[guard % levelData.parts.length];
+    const slots = faceSlots(host);
+    const slot = slots[guard % slots.length];
+    const taken = host.screws.some((pin) => {
+      const dx = pin.local[0] - slot.local[0];
+      const dy = pin.local[1] - slot.local[1];
+      const dz = pin.local[2] - slot.local[2];
+      return dx * dx + dy * dy + dz * dz < 0.012;
+    });
+    if (!taken) {
+      const color = palette[colorIndex % palette.length];
+      host.screws.push(sc(slot.local[0], slot.local[1], slot.local[2], slot.normal[0], slot.normal[1], slot.normal[2], color));
+      colorIndex += 1;
+      n += 1;
+    }
+    guard += 1;
+  }
+  let extra = 0;
+  while (n < want && extra < 48) {
+    const colorA = palette[extra % palette.length];
+    const colorB = palette[(extra + 1) % palette.length];
+    const colorC = palette[(extra + 2) % palette.length];
+    const y = 0.85 - (extra % 6) * 0.28;
+    const x = extra % 2 === 0 ? -0.95 : 0.95;
+    levelData.parts.push(
+      part(`chip${extra}`, "box", [x, y, 0.15], [0.34, 0.22, 0.12], extra % 2 ? TOY.wood : TOY.foam, [
+        sc(-0.08, 0, 0.06, 0, 0, 1, colorA),
+        sc(0.08, 0, 0.06, 0, 0, 1, colorB),
+        sc(0, 0, -0.06, 0, 0, -1, colorC),
+      ])
+    );
+    n += 3;
+    extra += 1;
+  }
+  levelData.parts.forEach((part, index) => {
+    part.cluster = part.cluster || `${levelData.id}-${Math.floor(index / 2)}`;
+  });
+  levelData.tray = 5;
+  levelData.boxes = 2;
+  return levelData;
+}
+
+for (const item of LEVELS) {
+  padLevel(item);
+  introduceAccentColors(item);
+  densifyLevel(item);
+  padLevel(item);
+}
 
 export function colorCounts(levelData) {
   const counts = {};

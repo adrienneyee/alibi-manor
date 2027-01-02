@@ -9,7 +9,11 @@ import {
   createSession,
   freePart,
   hintScrew,
+  magnetPull,
   shuffleBoxes,
+  snapshot,
+  undo,
+  unlockBox,
 } from "./game.js";
 import { createPicnicScene } from "./scene.js";
 
@@ -31,12 +35,13 @@ function loadSave() {
         completed: Array.isArray(raw.completed) ? raw.completed : [],
         sound: !!raw.sound,
         lastLevel: raw.lastLevel || 1,
+        coins: raw.coins || 0,
       };
     }
   } catch {
     /* ignore broken saves */
   }
-  return { unlocked: 1, completed: [], sound: false, lastLevel: 1 };
+  return { unlocked: 1, completed: [], sound: false, lastLevel: 1, coins: 0 };
 }
 
 function persist() {
@@ -150,24 +155,38 @@ function startLevel(id) {
 
 function renderPlay(overlay = "") {
   if (!session) return homeScreen();
+  const upcoming = LEVELS.filter((level) => level.id >= session.level.id).slice(0, 5);
   show(`
     <section class="screen play" style="position:relative">
-      <div class="topbar">
-        <button class="icon-btn" data-go="levels" aria-label="Shelf">‹</button>
-        <h2>${session.level.id}. ${session.level.name}</h2>
-        <button class="icon-btn" data-act="sound" aria-label="Sound">${save.sound ? "♪" : "♩"}</button>
+      <div class="play-top">
+        <button class="pause-btn" data-act="pause" aria-label="Pause">❚❚</button>
+        <h2 class="level-title">LEVEL ${session.level.id}</h2>
+        <div class="coin-pill"><span class="coin-dot"></span><b id="coin-count">${save.coins}</b></div>
+      </div>
+      <div class="level-strip">
+        ${upcoming
+          .map(
+            (level) =>
+              `<span class="level-mini ${level.id === session.level.id ? "current" : ""}">${level.id}</span>`
+          )
+          .join("")}
       </div>
       <div class="boxes" id="boxes"></div>
       <div class="tray" id="tray"></div>
+      <div class="progress-pill" id="progress">0/${session.screws.length}</div>
       <div class="stage">
         <canvas id="toy"></canvas>
+        <label class="zoom">
+          <input id="zoom" type="range" min="0" max="100" value="55" />
+        </label>
         <div class="bag-note" id="bag-note">A little picnic parcel…</div>
       </div>
-      <div class="topbar" style="min-height:46px">
-        <button class="btn ghost" data-act="hint">Hint</button>
-        <button class="btn ghost" data-act="retry">Retry</button>
+      <div class="booster-tray">
+        <button class="booster" data-act="drill" title="Drill">Drill</button>
+        <button class="booster" data-act="magnet" title="Magnet">Magnet</button>
+        <button class="booster" data-act="shuffle" title="Shuffle">Brush</button>
+        <button class="booster locked" data-act="undo" title="Undo">Undo</button>
       </div>
-      <div class="play-foot">Drag to turn · tap a free screw</div>
       ${overlay}
     </section>
   `);
@@ -182,6 +201,10 @@ function renderPlay(overlay = "") {
     },
   });
   sceneApi.build(session);
+  sceneApi.setZoom(0.55);
+  const zoom = document.getElementById("zoom");
+  if (zoom) zoom.addEventListener("input", () => sceneApi && sceneApi.setZoom(Number(zoom.value) / 100));
+  paintProgress();
   requestAnimationFrame(() => sceneApi && sceneApi.resize());
   setTimeout(() => document.getElementById("bag-note")?.remove(), 1600);
   window.__pinPicnic = {
@@ -192,11 +215,21 @@ function renderPlay(overlay = "") {
   };
 }
 
+function paintProgress() {
+  const el = document.getElementById("progress");
+  if (!el || !session) return;
+  const done = session.screws.filter((item) => item.removed).length;
+  el.textContent = `${done}/${session.screws.length}`;
+}
+
 function paintBoxes() {
   const root = document.getElementById("boxes");
   if (!root || !session) return;
   root.innerHTML = session.boxes
     .map((box, index) => {
+      if (session.locked[index]) {
+        return `<button class="toolbox locked" data-act="unlock" data-slot="${index}" aria-label="Unlock toolbox"><span class="plus">+</span></button>`;
+      }
       if (!box) return `<div class="toolbox empty" data-box="${index}"></div>`;
       const meta = PIN_COLORS[box.color];
       const slots = [0, 1, 2]
@@ -207,7 +240,8 @@ function paintBoxes() {
             : `<span class="hole"></span>`;
         })
         .join("");
-      return `<div class="toolbox" data-box="${index}"><span class="toolbox-lid" style="background:${meta.fill}"></span><div class="holes">${slots}</div></div>`;
+      const closed = box.screws.length >= 3 ? "closed" : "";
+      return `<div class="toolbox ${closed}" data-box="${index}" style="--rim:${meta.fill}"><span class="handle left"></span><span class="handle right"></span><div class="holes tri">${slots}</div></div>`;
     })
     .join("");
 }
@@ -230,7 +264,7 @@ async function onScrew(screwId) {
   const screw = session.screws.find((item) => item.id === screwId);
   if (!screw || screw.removed) return;
   sceneApi.refreshBlocked();
-  if (screw.blocked) {
+  if (screw.blocked && !session.drill) {
     AudioSys.blocked();
     buzz(8);
     return;
@@ -244,10 +278,13 @@ async function onScrew(screwId) {
   if (!check.ok) return;
 
   busy = true;
+  snapshot(session);
   AudioSys.unscrew();
   buzz(12);
+  showTouchRing(screwId);
   await sceneApi.unscrewVisual(screwId);
   const result = applyUnscrew(session, screwId);
+  flyDisc(screw, result.dest);
   if (result.dest.type === "box") AudioSys.land();
   else AudioSys.tray();
   const completed = completeFullBoxes(session);
@@ -257,9 +294,18 @@ async function onScrew(screwId) {
   }
   paintBoxes();
   paintTray();
+  paintProgress();
   if (result.partFreed) {
-    freePart(session, result.part.id);
-    sceneApi.dropPart(result.part.id);
+    const cluster = result.part.cluster;
+    const group = cluster
+      ? session.parts.filter((part) => part.cluster === cluster && part.alive)
+      : [result.part];
+    const ready = group.every((part) => part.screwIds.every((id) => session.screws.find((screw) => screw.id === id).removed));
+    const falling = ready ? group : [result.part];
+    falling.forEach((part) => {
+      freePart(session, part.id);
+      sceneApi.dropPart(part.id);
+    });
     AudioSys.fall();
   }
   sceneApi.refreshBlocked();
@@ -267,29 +313,53 @@ async function onScrew(screwId) {
   busy = false;
 }
 
+function showTouchRing(screwId) {
+  const point = sceneApi && sceneApi.screwPoint(screwId);
+  if (!point) return;
+  const ring = document.createElement("div");
+  ring.className = "touch-ring";
+  ring.style.left = `${point.x}px`;
+  ring.style.top = `${point.y}px`;
+  document.body.appendChild(ring);
+  setTimeout(() => ring.remove(), 280);
+}
+
+function flyDisc(screw, dest) {
+  const from = sceneApi && sceneApi.screwPoint(screw.id);
+  const target =
+    dest.type === "box"
+      ? document.querySelector(`[data-box="${session.boxes.indexOf(dest.box)}"]`)
+      : document.querySelectorAll("#tray .hole")[dest.slot];
+  if (!from || !target) return;
+  const to = target.getBoundingClientRect();
+  const disc = document.createElement("div");
+  disc.className = "fly-disc";
+  disc.style.background = PIN_COLORS[screw.color].fill;
+  disc.style.left = `${from.x - 12}px`;
+  disc.style.top = `${from.y - 12}px`;
+  document.body.appendChild(disc);
+  disc.animate(
+    [
+      { transform: "translate(0,0) rotate(0deg) scale(1)", opacity: 1 },
+      { transform: `translate(${to.left + to.width / 2 - from.x}px, ${to.top + to.height / 2 - from.y}px) rotate(220deg) scale(0.7)`, opacity: 0.9 },
+    ],
+    { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" }
+  ).onfinish = () => disc.remove();
+}
+
 async function finishLevel() {
   const id = session.level.id;
   if (!save.completed.includes(id)) save.completed.push(id);
   save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, id + 1));
+  save.coins += 10;
   persist();
   AudioSys.win();
-  buzz([20, 40, 20, 40, 30]);
+  buzz([16, 24, 16]);
   const next = LEVELS.find((level) => level.id === id + 1);
-  const overlay = `
-    <div class="overlay">
-      <div class="card">
-        <h3>All unbuilt</h3>
-        <p>${session.level.name} is resting in your keepsake shelf.</p>
-        <div class="stack">
-          ${next ? `<button class="btn primary" data-go="play" data-level="${next.id}">Next toy</button>` : ""}
-          <button class="btn" data-go="collection">See keepsakes</button>
-          <button class="btn ghost" data-go="levels">Picnic shelf</button>
-        </div>
-      </div>
-    </div>
-  `;
-  const play = document.querySelector(".play");
-  if (play) play.insertAdjacentHTML("beforeend", overlay);
+  setTimeout(() => {
+    if (next) startLevel(next.id);
+    else levelsScreen();
+  }, 700);
 }
 
 function overflowCard() {
@@ -301,6 +371,7 @@ function overflowCard() {
         <div class="stack">
           <button class="btn primary" data-act="slot">Extra slot</button>
           <button class="btn" data-act="shuffle">Shuffle boxes</button>
+            <button class="btn" data-act="undo">Undo</button>
           <button class="btn ghost" data-act="retry">Try again</button>
         </div>
       </div>
@@ -343,6 +414,39 @@ app.addEventListener("click", (event) => {
     shuffleBoxes(session);
     renderPlay();
   }
+  if (act.dataset.act === "unlock") {
+    unlockBox(session, Number(act.dataset.slot));
+    paintBoxes();
+    paintTray();
+    paintProgress();
+  }
+  if (act.dataset.act === "drill") session.drill = true;
+  if (act.dataset.act === "magnet") {
+    snapshot(session);
+    magnetPull(session);
+    sceneApi && sceneApi.refreshBlocked();
+    session.parts.forEach((part) => {
+      if (part.alive && part.screwIds.every((id) => session.screws.find((screw) => screw.id === id).removed)) {
+        freePart(session, part.id);
+        sceneApi && sceneApi.dropPart(part.id);
+      }
+    });
+    paintBoxes();
+    paintTray();
+    paintProgress();
+    if (checkWin(session)) finishLevel();
+  }
+  if (act.dataset.act === "undo" && undo(session)) renderPlay();
+  if (act.dataset.act === "pause") {
+    const play = document.querySelector(".play");
+    if (play && !play.querySelector(".overlay")) {
+      play.insertAdjacentHTML(
+        "beforeend",
+        `<div class="overlay"><div class="card"><h3>Paused</h3><div class="stack"><button class="btn primary" data-act="resume">Keep playing</button><button class="btn" data-act="sound">${save.sound ? "Sound on" : "Sound off"}</button><button class="btn ghost" data-go="levels">Picnic shelf</button></div></div></div>`
+      );
+    }
+  }
+  if (act.dataset.act === "resume") renderPlay();
 });
 
 document.addEventListener("gesturestart", (event) => event.preventDefault(), { passive: false });

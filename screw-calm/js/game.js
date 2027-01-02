@@ -38,18 +38,77 @@ export function createSession(level) {
     for (let i = 0; i < (counts[color] || 0) / 3; i++) needed.push(color);
   }
   const ordered = shuffle(needed, level.id * 41 + 7);
+  const openCount = 2;
 
   return {
     level,
     parts,
     screws,
-    traySize: level.tray,
-    tray: Array(level.tray).fill(null),
-    boxes: ordered.slice(0, level.boxes).map((color) => ({ color, screws: [] })),
-    queue: ordered.slice(level.boxes),
+    traySize: 5,
+    tray: Array(5).fill(null),
+    boxes: [
+      ordered[0] ? { color: ordered[0], screws: [] } : null,
+      ordered[1] ? { color: ordered[1], screws: [] } : null,
+      null,
+      null,
+    ],
+    locked: [false, false, true, true],
+    queue: ordered.slice(openCount),
+    history: [],
     won: false,
     overflow: false,
+    drill: false,
   };
+}
+
+export function snapshot(session) {
+  session.history.push(
+    JSON.stringify({
+      removed: session.screws.map((item) => item.removed),
+      alive: session.parts.map((item) => item.alive),
+      tray: session.tray.map((item) => (item ? item.id : null)),
+      boxes: session.boxes.map((box) => (box ? { color: box.color, ids: box.screws.map((item) => item.id) } : null)),
+      locked: session.locked.slice(),
+      queue: session.queue.slice(),
+      traySize: session.traySize,
+    })
+  );
+  if (session.history.length > 30) session.history.shift();
+}
+
+export function undo(session) {
+  const raw = session.history.pop();
+  if (!raw) return false;
+  const data = JSON.parse(raw);
+  session.screws.forEach((item, i) => {
+    item.removed = data.removed[i];
+  });
+  session.parts.forEach((item, i) => {
+    item.alive = data.alive[i];
+    item.falling = false;
+  });
+  session.traySize = data.traySize;
+  session.tray = Array(session.traySize).fill(null);
+  data.tray.forEach((id, i) => {
+    session.tray[i] = id ? screwById(session, id) : null;
+  });
+  session.boxes = data.boxes.map((box) =>
+    box ? { color: box.color, screws: box.ids.map((id) => screwById(session, id)) } : null
+  );
+  session.locked = data.locked;
+  session.queue = data.queue;
+  session.won = false;
+  session.overflow = false;
+  return true;
+}
+
+export function unlockBox(session, index) {
+  if (!session.locked[index] || !session.queue.length) return false;
+  session.locked[index] = false;
+  session.boxes[index] = { color: session.queue.shift(), screws: [] };
+  drainTray(session);
+  completeFullBoxes(session);
+  return true;
 }
 
 export function screwById(session, id) {
@@ -78,7 +137,8 @@ export function destinationFor(session, screw) {
 
 export function canUnscrew(session, screwId) {
   const screw = screwById(session, screwId);
-  if (!screw || screw.removed || screw.blocked || session.won) return { ok: false, reason: "blocked" };
+  if (!screw || screw.removed || session.won) return { ok: false, reason: "blocked" };
+  if (screw.blocked && !session.drill) return { ok: false, reason: "blocked" };
   const dest = destinationFor(session, screw);
   if (dest.type === "overflow") return { ok: false, reason: "overflow" };
   return { ok: true, dest };
@@ -88,6 +148,7 @@ export function applyUnscrew(session, screwId) {
   const screw = screwById(session, screwId);
   const dest = destinationFor(session, screw);
   screw.removed = true;
+  session.drill = false;
   if (dest.type === "box") dest.box.screws.push(screw);
   else if (dest.type === "tray") session.tray[dest.slot] = screw;
   const part = partById(session, screw.partId);
@@ -128,7 +189,7 @@ export function completeFullBoxes(session) {
       const box = session.boxes[i];
       if (box && box.screws.length >= 3) {
         completed.push({ index: i, color: box.color });
-        session.boxes[i] = session.queue.length ? { color: session.queue.shift(), screws: [] } : null;
+        session.boxes[i] = !session.locked[i] && session.queue.length ? { color: session.queue.shift(), screws: [] } : null;
         changed = true;
       }
     }
@@ -173,17 +234,33 @@ export function shuffleBoxes(session) {
       pool.splice(idx, 1);
     }
   }
-  while (wanted.length < session.level.boxes && pool.length) wanted.push(pool.shift());
+  const openSlots = session.locked.filter((locked) => !locked).length;
+  while (wanted.length < openSlots && pool.length) wanted.push(pool.shift());
 
   session.boxes = session.boxes.map((box, i) => {
+    if (session.locked[i]) return null;
     if (box && box.screws.length) return box;
     if (wanted.length) return { color: wanted.shift(), screws: [] };
-    return session.boxes[i] && session.boxes[i].screws.length ? session.boxes[i] : null;
+    return null;
   });
   session.queue = wanted.concat(pool);
   drainTray(session);
   completeFullBoxes(session);
   session.overflow = false;
+}
+
+export function magnetPull(session) {
+  const colors = session.boxes.filter(Boolean).map((box) => box.color);
+  let moved = 0;
+  for (const screw of session.screws) {
+    if (screw.removed || screw.blocked || !colors.includes(screw.color)) continue;
+    if (!firstOpenBox(session, screw.color)) continue;
+    if (destinationFor(session, screw).type === "overflow") continue;
+    applyUnscrew(session, screw.id);
+    moved += 1;
+  }
+  completeFullBoxes(session);
+  return moved;
 }
 
 export function hintScrew(session) {

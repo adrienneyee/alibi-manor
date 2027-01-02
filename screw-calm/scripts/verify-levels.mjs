@@ -7,6 +7,8 @@ for (const level of LEVELS) {
   const counts = colorCounts(level);
   const screws = screwList(level);
   if (screws.length < 6) issues.push(`level ${level.id} too few screws`);
+  if (level.id >= 23 && screws.length < 80) issues.push(`level ${level.id} needs 80+ screws, has ${screws.length}`);
+  if (level.id >= 31 && screws.length < 120) issues.push(`level ${level.id} needs 120+ screws, has ${screws.length}`);
   for (const part of level.parts) {
     if (!part.screws.length) issues.push(`level ${level.id} part ${part.id} has no screws`);
   }

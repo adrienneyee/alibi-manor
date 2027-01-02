@@ -2,6 +2,24 @@ import * as THREE from "../vendor/three.module.js";
 import { PIN_COLORS } from "./levels.js";
 
 const TAP_PX = 12;
+let woodMap = null;
+
+function woodTexture() {
+  if (woodMap) return woodMap;
+  const canvas = document.createElement("canvas");
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#f0a24a";
+  ctx.fillRect(0, 0, 64, 64);
+  for (let y = 0; y < 64; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? "rgba(160, 84, 28, 0.28)" : "rgba(255, 214, 150, 0.22)";
+    ctx.fillRect(0, y, 64, 2);
+  }
+  woodMap = new THREE.CanvasTexture(canvas);
+  woodMap.colorSpace = THREE.SRGBColorSpace;
+  return woodMap;
+}
 
 function makeGeometry(part) {
   const [w, h, d] = part.size;
@@ -21,23 +39,36 @@ export function createPicnicScene(canvas, handlers) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 40);
   camera.position.set(0, 0.35, 5.2);
 
-  scene.add(new THREE.HemisphereLight(0xfff6ea, 0xd7b48a, 1.15));
-  const key = new THREE.DirectionalLight(0xfff1dc, 1.15);
-  key.position.set(2.4, 4.2, 3.2);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9fd4ff, 1.05));
+  const key = new THREE.DirectionalLight(0xfff4dc, 1.55);
+  key.position.set(2.6, 4.6, 3.4);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 14;
+  key.shadow.camera.left = -3;
+  key.shadow.camera.right = 3;
+  key.shadow.camera.top = 3;
+  key.shadow.camera.bottom = -3;
+  key.shadow.bias = -0.0008;
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xd7ecff, 0.35);
-  fill.position.set(-3, 1.2, -2);
+  const fill = new THREE.DirectionalLight(0xd8f1ff, 0.55);
+  fill.position.set(-3, 1.4, -2);
   scene.add(fill);
+  scene.add(new THREE.AmbientLight(0xfff7ea, 0.28));
 
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(1.7, 28),
-    new THREE.MeshBasicMaterial({ color: 0xe7cba8, transparent: true, opacity: 0.35 })
+    new THREE.ShadowMaterial({ color: 0x3d7eae, opacity: 0.22 })
   );
+  floor.receiveShadow = true;
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -1.15;
   scene.add(floor);
@@ -78,27 +109,50 @@ export function createPicnicScene(canvas, handlers) {
 
   function screwMaterial(color) {
     const meta = PIN_COLORS[color];
-    return new THREE.MeshStandardMaterial({
+    return new THREE.MeshPhysicalMaterial({
       color: meta.fill,
-      metalness: 0.42,
-      roughness: 0.28,
+      metalness: 0.18,
+      roughness: 0.22,
+      clearcoat: 1,
+      clearcoatRoughness: 0.08,
+      emissive: meta.fill,
+      emissiveIntensity: 0.16,
     });
   }
 
   function makeScrew(screw) {
     const group = new THREE.Group();
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.055, 16), screwMaterial(screw.color));
+    const meta = PIN_COLORS[screw.color];
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.07, 20), screwMaterial(screw.color));
+    const rim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.108, 0.016, 8, 18),
+      new THREE.MeshPhysicalMaterial({ color: meta.rim, metalness: 0.2, roughness: 0.24, clearcoat: 0.8 })
+    );
+    const shine = new THREE.Mesh(
+      new THREE.SphereGeometry(0.028, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })
+    );
     const shaft = new THREE.Mesh(
       new THREE.CylinderGeometry(0.035, 0.035, 0.12, 10),
-      new THREE.MeshStandardMaterial({ color: 0xd9c2a4, metalness: 0.3, roughness: 0.4 })
+      new THREE.MeshPhysicalMaterial({ color: 0xf2f6ff, metalness: 0.85, roughness: 0.18 })
     );
     const slot = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 0.012, 0.028),
-      new THREE.MeshStandardMaterial({ color: PIN_COLORS[screw.color].ink, roughness: 0.5 })
+      new THREE.BoxGeometry(0.15, 0.016, 0.034),
+      new THREE.MeshStandardMaterial({ color: meta.ink, roughness: 0.4 })
+    );
+    const slotB = new THREE.Mesh(
+      new THREE.BoxGeometry(0.034, 0.016, 0.15),
+      new THREE.MeshStandardMaterial({ color: meta.ink, roughness: 0.4 })
     );
     shaft.position.y = -0.07;
-    slot.position.y = 0.03;
-    group.add(shaft, head, slot);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.01;
+    shine.position.set(-0.035, 0.028, 0.03);
+    slot.position.y = 0.038;
+    slotB.position.y = 0.038;
+    head.castShadow = true;
+    group.add(shaft, head, rim, shine, slot, slotB);
+    slotB.userData.screwId = screw.id;
     const normal = new THREE.Vector3(...screw.normal).normalize();
     group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
     group.position.set(...screw.local).addScaledVector(normal, 0.07);
@@ -136,11 +190,21 @@ export function createPicnicScene(canvas, handlers) {
       const group = new THREE.Group();
       group.position.set(...part.pos);
       group.userData.partId = part.id;
+      const wood = part.color === "#ffb14a" || part.color === "#f08a3a";
       const mesh = new THREE.Mesh(
         makeGeometry(part),
-        new THREE.MeshStandardMaterial({ color: part.color, roughness: 0.48, metalness: 0.04 })
+        new THREE.MeshPhysicalMaterial({
+          color: part.color,
+          roughness: wood ? 0.55 : 0.32,
+          metalness: 0.04,
+          clearcoat: wood ? 0.25 : 0.7,
+          clearcoatRoughness: 0.22,
+          map: wood ? woodTexture() : null,
+        })
       );
       applyPartScale(mesh, part);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       mesh.userData.partId = part.id;
       group.add(mesh);
       pivot.add(group);
@@ -153,12 +217,12 @@ export function createPicnicScene(canvas, handlers) {
     }
     bag = new THREE.Group();
     const sack = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 2.3, 2.1),
-      new THREE.MeshStandardMaterial({ color: 0xf0d2a8, roughness: 0.72, transparent: true, opacity: 0.97 })
+      new THREE.BoxGeometry(1.7, 1.8, 1.7),
+      new THREE.MeshPhysicalMaterial({ color: 0xffe08a, roughness: 0.35, clearcoat: 0.6, transparent: true, opacity: 0.97 })
     );
     const ribbon = new THREE.Mesh(
       new THREE.BoxGeometry(2.16, 0.16, 2.16),
-      new THREE.MeshStandardMaterial({ color: 0xe9897e, roughness: 0.45, transparent: true, opacity: 0.97 })
+      new THREE.MeshPhysicalMaterial({ color: 0xff4f7a, roughness: 0.28, clearcoat: 0.7, transparent: true, opacity: 0.97 })
     );
     bag.add(sack, ribbon);
     scene.add(bag);
@@ -382,7 +446,7 @@ export function createPicnicScene(canvas, handlers) {
     camera.lookAt(0, 0, 0);
 
     if (bag) {
-      bagT = Math.min(1, bagT + dt * 0.85);
+      bagT = Math.min(1, bagT + dt * 1.6);
       const open = bagT;
       bag.scale.set(1 + open * 0.55, 1 + open * 0.15, 1 + open * 0.55);
       bag.position.y = open * 0.55;
@@ -430,6 +494,22 @@ export function createPicnicScene(canvas, handlers) {
     unscrewVisual,
     dropPart,
     setHint,
+    setZoom(value) {
+      const t = Math.max(0, Math.min(1, value));
+      distance = 7.1 - t * 3.5;
+    },
+    screwPoint(id) {
+      const mesh = screwMeshes.get(id);
+      if (!mesh) return null;
+      const pos = new THREE.Vector3();
+      mesh.getWorldPosition(pos);
+      pos.project(camera);
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: rect.left + ((pos.x + 1) / 2) * rect.width,
+        y: rect.top + ((-pos.y + 1) / 2) * rect.height,
+      };
+    },
     rotateBy(dx, dy) {
       targetYaw += dx;
       targetPitch = Math.max(-1.15, Math.min(1.15, targetPitch + dy));
