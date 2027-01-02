@@ -1,23 +1,4 @@
-import { PIN_COLORS } from "./levels.js";
-
-export function panelContains(panel, x, y) {
-  const cx = panel.x + panel.w / 2;
-  const cy = panel.y + panel.h / 2;
-  if (panel.shape === "circle" || panel.shape === "ellipse") {
-    const nx = (x - cx) / (panel.w / 2);
-    const ny = (y - cy) / (panel.h / 2);
-    return nx * nx + ny * ny <= 1.05;
-  }
-  if (panel.shape === "triangle") {
-    const top = panel.y;
-    const bot = panel.y + panel.h;
-    if (y < top - 0.2 || y > bot + 0.2) return false;
-    const t = Math.max(0, Math.min(1, (y - top) / panel.h));
-    const half = (panel.w / 2) * Math.max(t, 0.08);
-    return Math.abs(x - cx) <= half + 0.6;
-  }
-  return x >= panel.x - 0.3 && x <= panel.x + panel.w + 0.3 && y >= panel.y - 0.3 && y <= panel.y + panel.h + 0.3;
-}
+import { PIN_COLORS, screwList } from "./levels.js";
 
 function shuffle(list, seed) {
   const arr = list.slice();
@@ -31,164 +12,87 @@ function shuffle(list, seed) {
 }
 
 export function createSession(level) {
-  const panels = level.panels.map((panel) => ({
-    ...panel,
-    alive: true,
-    falling: false,
-  }));
-  const pins = [];
+  const parts = level.parts.map((item) => ({ ...item, alive: true, falling: false, screwIds: [] }));
+  const screws = [];
   let nextId = 1;
-  for (const panel of panels) {
-    panel.pinIds = [];
-    for (const pin of panel.pins) {
+  for (const item of parts) {
+    for (const pin of item.screws) {
       const id = nextId++;
-      panel.pinIds.push(id);
-      pins.push({
+      item.screwIds.push(id);
+      screws.push({
         id,
-        panelId: panel.id,
-        x: pin.x,
-        y: pin.y,
+        partId: item.id,
+        local: pin.local.slice(),
+        normal: pin.normal.slice(),
         color: pin.color,
-        layer: panel.layer,
         removed: false,
+        blocked: false,
       });
     }
   }
 
   const counts = {};
-  for (const pin of pins) counts[pin.color] = (counts[pin.color] || 0) + 1;
-  const boxesNeeded = [];
+  for (const pin of screws) counts[pin.color] = (counts[pin.color] || 0) + 1;
+  const needed = [];
   for (const color of level.colors) {
-    const n = (counts[color] || 0) / 3;
-    for (let i = 0; i < n; i++) boxesNeeded.push(color);
+    for (let i = 0; i < (counts[color] || 0) / 3; i++) needed.push(color);
   }
+  const ordered = shuffle(needed, level.id * 41 + 7);
 
-  const session = {
+  return {
     level,
-    panels,
-    pins,
+    parts,
+    screws,
     traySize: level.tray,
     tray: Array(level.tray).fill(null),
-    boxes: [],
-    queue: [],
-    moves: 0,
+    boxes: ordered.slice(0, level.boxes).map((color) => ({ color, screws: [] })),
+    queue: ordered.slice(level.boxes),
     won: false,
     overflow: false,
   };
-
-  refreshBlocked(session);
-  const openColors = session.pins.filter((p) => !p.blocked).map((p) => p.color);
-  const preferred = [];
-  const rest = boxesNeeded.slice();
-  for (const color of openColors) {
-    const idx = rest.indexOf(color);
-    if (idx >= 0) {
-      preferred.push(color);
-      rest.splice(idx, 1);
-    }
-  }
-  const ordered = preferred.concat(shuffle(rest, level.id * 97 + 13));
-  session.boxes = ordered.slice(0, level.boxes).map((color) => ({ color, pins: [] }));
-  session.queue = ordered.slice(level.boxes);
-  return session;
 }
 
-export function refreshBlocked(session) {
-  for (const pin of session.pins) {
-    if (pin.removed) {
-      pin.blocked = false;
-      continue;
-    }
-    pin.blocked = session.panels.some(
-      (panel) => panel.alive && panel.layer > pin.layer && panelContains(panel, pin.x, pin.y)
-    );
-  }
+export function screwById(session, id) {
+  return session.screws.find((item) => item.id === id);
 }
 
-export function remainingPins(session) {
-  return session.pins.filter((p) => !p.removed);
-}
-
-export function panelById(session, id) {
-  return session.panels.find((p) => p.id === id);
-}
-
-export function pinById(session, id) {
-  return session.pins.find((p) => p.id === id);
+export function partById(session, id) {
+  return session.parts.find((item) => item.id === id);
 }
 
 function firstOpenBox(session, color) {
-  return session.boxes.find((box) => box && box.color === color && box.pins.length < 3);
+  return session.boxes.find((box) => box && box.color === color && box.screws.length < 3);
 }
 
 function firstTraySlot(session) {
   return session.tray.findIndex((slot) => !slot);
 }
 
-export function destinationFor(session, pin) {
-  const box = firstOpenBox(session, pin.color);
+export function destinationFor(session, screw) {
+  const box = firstOpenBox(session, screw.color);
   if (box) return { type: "box", box };
   const slot = firstTraySlot(session);
   if (slot >= 0) return { type: "tray", slot };
   return { type: "overflow" };
 }
 
-export function canUnscrew(session, pinId) {
-  const pin = pinById(session, pinId);
-  if (!pin || pin.removed || pin.blocked || session.won) return { ok: false, reason: "blocked" };
-  const dest = destinationFor(session, pin);
+export function canUnscrew(session, screwId) {
+  const screw = screwById(session, screwId);
+  if (!screw || screw.removed || screw.blocked || session.won) return { ok: false, reason: "blocked" };
+  const dest = destinationFor(session, screw);
   if (dest.type === "overflow") return { ok: false, reason: "overflow" };
   return { ok: true, dest };
 }
 
-export function applyUnscrew(session, pinId) {
-  const pin = pinById(session, pinId);
-  const dest = destinationFor(session, pin);
-  pin.removed = true;
-  session.moves += 1;
-  if (dest.type === "box") dest.box.pins.push(pin);
-  else if (dest.type === "tray") session.tray[dest.slot] = pin;
-  const panel = panelById(session, pin.panelId);
-  const left = panel.pinIds.some((id) => !pinById(session, id).removed);
-  return { dest, panelFreed: !left, panel };
-}
-
-export function completeFullBoxes(session) {
-  const completed = [];
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < session.boxes.length; i++) {
-      const box = session.boxes[i];
-      if (box && box.pins.length >= 3) {
-        completed.push({ index: i, color: box.color });
-        session.boxes[i] = session.queue.length ? { color: session.queue.shift(), pins: [] } : null;
-        changed = true;
-      }
-    }
-    if (drainTray(session)) changed = true;
-  }
-  return completed;
-}
-
-export function drainTray(session) {
-  let moved = false;
-  for (let i = 0; i < session.tray.length; i++) {
-    const pin = session.tray[i];
-    if (!pin) continue;
-    const box = firstOpenBox(session, pin.color);
-    if (box) {
-      session.tray[i] = null;
-      box.pins.push(pin);
-      moved = true;
-    }
-  }
-  if (session.tray.some(Boolean) && session.tray.slice(0, session.traySize).every(Boolean) === false) {
-    compactTray(session);
-  } else {
-    compactTray(session);
-  }
-  return moved;
+export function applyUnscrew(session, screwId) {
+  const screw = screwById(session, screwId);
+  const dest = destinationFor(session, screw);
+  screw.removed = true;
+  if (dest.type === "box") dest.box.screws.push(screw);
+  else if (dest.type === "tray") session.tray[dest.slot] = screw;
+  const part = partById(session, screw.partId);
+  const left = part.screwIds.some((id) => !screwById(session, id).removed);
+  return { dest, partFreed: !left, part };
 }
 
 function compactTray(session) {
@@ -199,19 +103,50 @@ function compactTray(session) {
   });
 }
 
-export function freePanel(session, panelId) {
-  const panel = panelById(session, panelId);
-  if (panel) {
-    panel.alive = false;
-    panel.falling = true;
+export function drainTray(session) {
+  let moved = false;
+  for (let i = 0; i < session.tray.length; i++) {
+    const pin = session.tray[i];
+    if (!pin) continue;
+    const box = firstOpenBox(session, pin.color);
+    if (box) {
+      session.tray[i] = null;
+      box.screws.push(pin);
+      moved = true;
+    }
   }
-  refreshBlocked(session);
+  compactTray(session);
+  return moved;
+}
+
+export function completeFullBoxes(session) {
+  const completed = [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < session.boxes.length; i++) {
+      const box = session.boxes[i];
+      if (box && box.screws.length >= 3) {
+        completed.push({ index: i, color: box.color });
+        session.boxes[i] = session.queue.length ? { color: session.queue.shift(), screws: [] } : null;
+        changed = true;
+      }
+    }
+    if (drainTray(session)) changed = true;
+  }
+  return completed;
+}
+
+export function freePart(session, partId) {
+  const part = partById(session, partId);
+  if (part) {
+    part.alive = false;
+    part.falling = true;
+  }
 }
 
 export function checkWin(session) {
-  const pinsLeft = remainingPins(session).length;
-  const panelsLeft = session.panels.some((p) => p.alive);
-  session.won = pinsLeft === 0 && !panelsLeft;
+  session.won = session.screws.every((item) => item.removed) && session.parts.every((item) => !item.alive);
   return session.won;
 }
 
@@ -222,27 +157,15 @@ export function addTraySlot(session) {
 }
 
 export function shuffleBoxes(session) {
-  const remaining = [];
-  for (const box of session.boxes) {
-    if (!box) continue;
-    const left = 3 - box.pins.length;
-    for (let i = 0; i < left; i++) remaining.push(box.color);
-    // keep already placed pins by converting leftover capacity only; rebuild empty boxes
-  }
-  // Simpler gentle shuffle: rebuild empty boxes from tray + open pin colours.
-  const trayColors = session.tray.filter(Boolean).map((p) => p.color);
-  refreshBlocked(session);
-  const openColors = session.pins.filter((p) => !p.removed && !p.blocked).map((p) => p.color);
   const pool = [];
   for (const box of session.boxes) {
-    if (box) {
-      const leftover = 3 - box.pins.length;
-      for (let i = 0; i < leftover; i++) pool.push(box.color);
-    }
+    if (!box) continue;
+    for (let i = box.screws.length; i < 3; i++) pool.push(box.color);
   }
   pool.push(...session.queue);
-
   const wanted = [];
+  const trayColors = session.tray.filter(Boolean).map((item) => item.color);
+  const openColors = session.screws.filter((item) => !item.removed && !item.blocked).map((item) => item.color);
   for (const color of trayColors.concat(openColors)) {
     const idx = pool.indexOf(color);
     if (idx >= 0 && wanted.length < session.level.boxes) {
@@ -252,31 +175,24 @@ export function shuffleBoxes(session) {
   }
   while (wanted.length < session.level.boxes && pool.length) wanted.push(pool.shift());
 
-  const kept = session.boxes.map((box) => {
-    if (box && box.pins.length) return box;
-    return null;
+  session.boxes = session.boxes.map((box, i) => {
+    if (box && box.screws.length) return box;
+    if (wanted.length) return { color: wanted.shift(), screws: [] };
+    return session.boxes[i] && session.boxes[i].screws.length ? session.boxes[i] : null;
   });
-
-  const nextBoxes = [];
-  for (let i = 0; i < session.level.boxes; i++) {
-    if (kept[i] && kept[i].pins.length) nextBoxes.push(kept[i]);
-    else if (wanted.length) nextBoxes.push({ color: wanted.shift(), pins: [] });
-    else nextBoxes.push(null);
-  }
-  session.boxes = nextBoxes;
   session.queue = wanted.concat(pool);
   drainTray(session);
   completeFullBoxes(session);
   session.overflow = false;
 }
 
-export function hintPin(session) {
-  refreshBlocked(session);
-  const open = session.pins.filter((p) => !p.removed && !p.blocked);
-  const match = open.find((p) => firstOpenBox(session, p.color));
-  return match || open[0] || null;
+export function hintScrew(session) {
+  const open = session.screws.filter((item) => !item.removed && !item.blocked);
+  return open.find((item) => firstOpenBox(session, item.color)) || open[0] || null;
 }
 
 export function colorMeta(color) {
   return PIN_COLORS[color];
 }
+
+export { screwList };

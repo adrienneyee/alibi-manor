@@ -1,6 +1,6 @@
 # Pin Picnic
 
-A cozy, thought-free unwinding game. Tap coloured pins to take apart little picnic toys, fill matching trays, and watch each piece tumble away.
+A cozy, thought-free 3D unwinding game. Turn little picnic toys, tap coloured screws on every side, fill matching toolboxes, and watch each piece tumble away.
 
 No timers, no lives, and no harsh fails. Progress stays in the browser.
 
@@ -16,7 +16,7 @@ Open `http://127.0.0.1:4174`.
 
 ## Levels
 
-`js/levels.js` holds 36 handcrafted objects with a gentle difficulty ramp. Colour counts are always multiples of three so every tray can finish cleanly.
+`js/levels.js` holds 36 handcrafted 3D toys with a gentle difficulty ramp. Colour counts are always multiples of three so every toolbox can finish cleanly. The scene uses a bundled copy of three.js.
 
 Check the bank with:
 
